@@ -1,0 +1,173 @@
+import type { Request, Response } from "express";
+import userService from "./user.service.ts";
+import type { UserRole } from "./user.interface.ts";
+
+const getAllUsers = async (req: Request, res: Response) => {
+  try {
+    const users = await userService.getAllUsers();
+
+    res.status(200).json({
+      success: true,
+      message: "Users retrieved successfully",
+      data: users,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve users",
+    });
+  }
+};
+
+const getUserById = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const user = await userService.getUserById(id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "User retrieved successfully",
+      data: user,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: "Failed to retrieve user",
+    });
+  }
+};
+
+
+const changeUserRole = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+    const { role } = req.body;
+
+    if (typeof id !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const allowedRoles: UserRole[] = ["buyer", "seller", "admin"];
+
+    if (!allowedRoles.includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid role",
+      });
+    }
+
+    const updatedUser = await userService.changeUserRole(id, role);
+
+    res.status(200).json({
+      success: true,
+      message: "User role updated successfully",
+      data: updatedUser,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to update user role";
+
+    const statusCode =
+      message === "User not found" ? 404 :
+      message === "Invalid user ID" ? 400 :
+      message === "Cannot demote the last active admin" ? 409 : 500;
+
+    res.status(statusCode).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+const blockUser = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const result = await userService.blockUser(id);
+
+    res.status(200).json({
+      success: true,
+      message: "User blocked successfully",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to block user";
+
+    const statusCode =
+      message === "Invalid user ID" ? 400 :
+      message === "User not found" ? 404 :
+      message === "Cannot block the last active admin" ? 409 : 500;
+
+    res.status(statusCode).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+const unblockUser = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const result = await userService.unblockUser(id);
+
+    res.status(200).json({
+      success: true,
+      message: "User unblocked successfully",
+      data: result,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to unblock user";
+
+    const statusCode =
+      message === "Invalid user ID" ? 400 :
+      message === "User not found" ? 404 : 500;
+
+    res.status(statusCode).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+export default {
+  getAllUsers,
+  getUserById,
+  changeUserRole,
+   blockUser,
+  unblockUser,
+};

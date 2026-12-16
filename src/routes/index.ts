@@ -1,9 +1,11 @@
 import { Router } from "express";
-import { trainRouter } from "../modules/train/tran.routes.ts";
+
+import userRouter from "../modules/user/user.route.ts";
 
 const router = Router();
 
-router.use('/trains', trainRouter);
+
+router.use("/admin/users", userRouter);
 
 
 export default router;
