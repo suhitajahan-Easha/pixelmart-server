@@ -393,3 +393,58 @@ export const getPublicProducts = async (
     },
   };
 };
+
+
+export const getPublicProductById = async (productId: string) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const products = await getProductCollection()
+    .aggregate([
+      {
+        $match: {
+          _id: new ObjectId(productId),
+          status: "approved",
+        },
+      },
+      {
+        $lookup: {
+          from: "user",
+          let: { sellerId: "$sellerId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: [
+                    "$_id",
+                    { $toObjectId: "$$sellerId" },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                name: 1,
+              },
+            },
+          ],
+          as: "seller",
+        },
+      },
+      {
+        $unwind: {
+          path: "$seller",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $project: {
+          fileKey: 0,
+        },
+      },
+    ])
+    .toArray();
+
+  return products[0] ?? null;
+};

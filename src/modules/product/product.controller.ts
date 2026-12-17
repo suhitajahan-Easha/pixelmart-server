@@ -7,7 +7,7 @@ import { getDB } from "../../config/db.ts";
 import { supabase } from "../../config/supabase.ts";
 import { uploadFile } from "../../utils/uploadfile.ts";
 import { createProduct, getPublicProducts, getSellerProducts,updateSellerProduct,deleteSellerProduct,updateProductStatus,getAllProducts,
-  archiveProduct, deleteAdminProduct, } from "./product.service.ts";
+  archiveProduct, deleteAdminProduct,getPublicProductById } from "./product.service.ts";
 
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
@@ -697,6 +697,42 @@ export const getPublicProductsController = async (
         error instanceof Error
           ? error.message
           : "Failed to retrieve products",
+    });
+  }
+};
+
+
+export const getPublicProductByIdController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+  ? req.params.productId[0]
+  : req.params.productId;
+
+    const product = await getPublicProductById(productId);
+
+    if (!product) {
+      res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Product retrieved successfully",
+      data: product,
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to retrieve product",
     });
   }
 };
