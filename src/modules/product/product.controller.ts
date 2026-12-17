@@ -6,7 +6,8 @@ import path from "path";
 import { getDB } from "../../config/db.ts";
 import { supabase } from "../../config/supabase.ts";
 import { uploadFile } from "../../utils/uploadfile.ts";
-import { createProduct, getSellerProducts } from "./product.service.ts";
+import { createProduct, getSellerProducts,updateSellerProduct,deleteSellerProduct,updateProductStatus,getAllProducts,
+  archiveProduct, deleteAdminProduct, } from "./product.service.ts";
 
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
@@ -238,6 +239,352 @@ export const getSellerProductsController = async (
     return res.status(500).json({
       success: false,
       message: "Failed to fetch seller products",
+    });
+  }
+};
+
+// Get all products for admin
+export const getAllProductsController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const { userId } = req.query;
+
+    if (!userId || typeof userId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Admin user ID is required",
+      });
+    }
+
+    if (!ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const admin = await getDB().collection("user").findOne({
+      _id: new ObjectId(userId),
+      role: "admin",
+      status: "active",
+    });
+
+    if (!admin) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active admins can view all products",
+      });
+    }
+
+    const products = await getAllProducts();
+
+    return res.status(200).json({
+      success: true,
+      message: "All products fetched successfully",
+      data: products,
+    });
+  } catch (error) {
+    console.error("Get all products error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch products",
+    });
+  }
+};
+// Update seller product
+export const updateSellerProductController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+      ? req.params.productId[0]
+      : req.params.productId;
+
+    const { sellerId, ...updateData } = req.body;
+
+    if (!productId || !sellerId) {
+      return res.status(400).json({
+        success: false,
+        message: "Product ID and seller ID are required",
+      });
+    }
+
+    const result = await updateSellerProduct(
+      productId,
+      sellerId,
+      updateData
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found or you do not own this product",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Product updated successfully. It is pending admin approval.",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Failed to update product",
+    });
+  }
+};
+
+// Delete seller product
+export const deleteSellerProductController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+      ? req.params.productId[0]
+      : req.params.productId;
+
+    const sellerId = req.body.sellerId;
+
+    if (!productId || !sellerId) {
+      return res.status(400).json({
+        success: false,
+        message: "Product ID and seller ID are required",
+      });
+    }
+
+    await deleteSellerProduct(productId, sellerId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Product deleted successfully",
+      data: null,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Failed to delete product",
+    });
+  }
+};
+
+
+export const updateProductStatusController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+      ? req.params.productId[0]
+      : req.params.productId;
+
+    const { userId, status, rejectionReason } = req.body;
+
+    // Check required fields
+    if (!userId || !status) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID and status are required",
+      });
+    }
+
+    // Validate user ID
+    if (!ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    // Check admin in MongoDB
+    const admin = await getDB().collection("user").findOne({
+      _id: new ObjectId(userId),
+    });
+
+    if (!admin || admin.role !== "admin" || admin.status !== "active") {
+      return res.status(403).json({
+        success: false,
+        message: "Only active admins can update product status",
+      });
+    }
+
+    // Validate product status
+    if (!["approved", "rejected"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Status must be approved or rejected",
+      });
+    }
+
+    // Rejection reason is required
+    if (status === "rejected" && !rejectionReason?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Rejection reason is required",
+      });
+    }
+
+    const result = await updateProductStatus(
+      productId,
+      status,
+      rejectionReason?.trim()
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Product ${status} successfully`,
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to update product status",
+    });
+  }
+};
+// Archive product by admin
+export const archiveProductController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+      ? req.params.productId[0]
+      : req.params.productId;
+
+    const { userId } = req.body;
+
+    if (!productId || !userId) {
+      return res.status(400).json({
+        success: false,
+        message: "Product ID and admin user ID are required",
+      });
+    }
+
+    if (!ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const admin = await getDB().collection("user").findOne({
+      _id: new ObjectId(userId),
+      role: "admin",
+      status: "active",
+    });
+
+    if (!admin) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active admins can archive products",
+      });
+    }
+
+    const result = await archiveProduct(productId);
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Product archived successfully",
+      data: result,
+    });
+  } catch (error) {
+    console.error("Archive product error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to archive product",
+    });
+  }
+};
+
+// Permanently delete product by admin
+export const deleteAdminProductController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+      ? req.params.productId[0]
+      : req.params.productId;
+
+    const { userId } = req.body;
+
+    if (!productId || !userId) {
+      return res.status(400).json({
+        success: false,
+        message: "Product ID and admin user ID are required",
+      });
+    }
+
+    if (!ObjectId.isValid(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID",
+      });
+    }
+
+    const admin = await getDB().collection("user").findOne({
+      _id: new ObjectId(userId),
+      role: "admin",
+      status: "active",
+    });
+
+    if (!admin) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active admins can delete products",
+      });
+    }
+
+    const result = await deleteAdminProduct(productId);
+
+    if (result.deletedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Product deleted successfully",
+      data: null,
+    });
+  } catch (error) {
+    console.error("Delete product error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Failed to delete product",
     });
   }
 };

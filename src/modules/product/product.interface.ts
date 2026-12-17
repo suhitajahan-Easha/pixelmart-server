@@ -1,4 +1,8 @@
-export type ProductStatus = "pending" | "approved" | "rejected";
+export type ProductStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "archived";
 
 export interface IProduct {
   name: string;
@@ -22,4 +26,5 @@ export interface IProduct {
   status: ProductStatus;
   createdAt?: Date;
   updatedAt?: Date;
+  rejectionReason?: string;
 }

@@ -1,6 +1,34 @@
 
+// import type { IProduct } from "./product.interface.ts";
+// import { getProductCollection } from "./product.model.ts";
+
+// export const createProduct = async (product: IProduct) => {
+//   const result = await getProductCollection().insertOne({
+//     ...product,
+//     status: "pending",
+//     createdAt: new Date(),
+//     updatedAt: new Date(),
+//   });
+
+//   return result;
+// };
+
+// export const getSellerProducts = async (sellerId: string) => {
+//   const products = await getProductCollection()
+//     .find({ sellerId })
+//     .sort({ createdAt: -1 })
+//     .toArray();
+
+//   return products;
+// };
+
+
+import { ObjectId } from "mongodb";
 import type { IProduct } from "./product.interface.ts";
 import { getProductCollection } from "./product.model.ts";
+import { supabase } from "../../config/supabase.ts";
+
+const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
 export const createProduct = async (product: IProduct) => {
   const result = await getProductCollection().insertOne({
@@ -20,4 +48,181 @@ export const getSellerProducts = async (sellerId: string) => {
     .toArray();
 
   return products;
+};
+
+// Update seller's own product
+export const updateSellerProduct = async (
+  productId: string,
+  sellerId: string,
+  updateData: Partial<IProduct>
+) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const allowedFields = [
+    "name",
+    "category",
+    "shortDescription",
+    "description",
+    "thumbnail",
+    "previewImages",
+    "regularPrice",
+    "discountPrice",
+    "tags",
+  ];
+
+  const filteredData: Record<string, unknown> = {};
+
+  for (const field of allowedFields) {
+    if (field in updateData) {
+      filteredData[field] = updateData[field as keyof IProduct];
+    }
+  }
+
+  if (Object.keys(filteredData).length === 0) {
+    throw new Error("No valid fields provided for update");
+  }
+
+  const result = await getProductCollection().updateOne(
+    {
+      _id: new ObjectId(productId),
+      sellerId,
+    },
+    {
+      $set: {
+        ...filteredData,
+        status: "pending",
+        rejectionReason: "",
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  return result;
+};
+
+// Permanently delete seller's own product
+export const deleteSellerProduct = async (
+  productId: string,
+  sellerId: string
+) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const product = await getProductCollection().findOne({
+    _id: new ObjectId(productId),
+    sellerId,
+  });
+
+  if (!product) {
+    throw new Error("Product not found or you do not own this product");
+  }
+
+  if (!bucketName) {
+    throw new Error("Supabase bucket name is missing");
+  }
+
+  // Delete digital file from Supabase
+  const { error } = await supabase.storage
+    .from(bucketName)
+    .remove([product.fileKey]);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  // Delete product from MongoDB
+  const result = await getProductCollection().deleteOne({
+    _id: new ObjectId(productId),
+    sellerId,
+  });
+
+  return result;
+};
+// Update product status by admin
+export const updateProductStatus = async (
+  productId: string,
+  status: "approved" | "rejected",
+  rejectionReason?: string
+) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const result = await getProductCollection().updateOne(
+    { _id: new ObjectId(productId) },
+    {
+      $set: {
+        status,
+        rejectionReason: status === "rejected" ? rejectionReason : "",
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  return result;
+};
+
+// Archive product by admin
+export const archiveProduct = async (productId: string) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const result = await getProductCollection().updateOne(
+    { _id: new ObjectId(productId) },
+    {
+      $set: {
+        status: "archived",
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  return result;
+};
+
+// Get all products for admin
+export const getAllProducts = async () => {
+  const products = await getProductCollection()
+    .find({})
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  return products;
+};
+
+// Permanently delete product by admin
+export const deleteAdminProduct = async (productId: string) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  const product = await getProductCollection().findOne({
+    _id: new ObjectId(productId),
+  });
+
+  // Delete digital file from Supabase if one exists
+  if (product?.fileKey) {
+    if (!bucketName) {
+      throw new Error("Supabase bucket name is missing");
+    }
+
+    const { error } = await supabase.storage
+      .from(bucketName)
+      .remove([product.fileKey]);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  // Delete product from MongoDB
+  const result = await getProductCollection().deleteOne({
+    _id: new ObjectId(productId),
+  });
+
+  return result;
 };
