@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 import userModel from "./user.model.ts";
 import type { UserRole } from "./user.interface.ts";
-
+import { getProductCollection } from "../product/product.model.ts";
 
 
 const getAllUsers = async () => {
@@ -141,10 +141,88 @@ const unblockUser = async (id: string) => {
 };
 
 
+
+const getPublicSellerProfile = async (sellerId: string) => {
+  if (!ObjectId.isValid(sellerId)) {
+    throw new Error("Invalid seller ID");
+  }
+
+  const seller = await userModel().findOne(
+    {
+      _id: new ObjectId(sellerId),
+      role: "seller",
+      status: { $ne: "blocked" },
+    },
+    {
+      projection: {
+        name: 1,
+      },
+    }
+  );
+
+  if (!seller) {
+    throw new Error("Seller not found");
+  }
+
+  const products = await getProductCollection()
+  .aggregate([
+    {
+      $match: {
+        sellerId,
+        status: "approved",
+      },
+    },
+    {
+      $lookup: {
+        from: "user",
+        let: { sellerObjectId: { $toObjectId: "$sellerId" } },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ["$_id", "$$sellerObjectId"] },
+            },
+          },
+          {
+            $project: {
+              name: 1,
+            },
+          },
+        ],
+        as: "seller",
+      },
+    },
+    {
+      $unwind: {
+        path: "$seller",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+    {
+      $project: {
+        fileKey: 0,
+      },
+    },
+    {
+      $sort: {
+        createdAt: -1,
+      },
+    },
+  ])
+  .toArray();
+
+  return {
+    seller,
+    totalProducts: products.length,
+    products,
+  };
+};
+
+
 export default {
   getAllUsers,
   getUserById,
   changeUserRole,
   blockUser,
   unblockUser,
+  getPublicSellerProfile,
 };

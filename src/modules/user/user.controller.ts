@@ -164,10 +164,45 @@ const unblockUser = async (req: Request, res: Response) => {
   }
 };
 
+
+const getPublicSellerProfile = async (req: Request, res: Response) => {
+  try {
+    const sellerId = req.params.sellerId;
+
+    if (typeof sellerId !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid seller ID",
+      });
+    }
+
+    const profile = await userService.getPublicSellerProfile(sellerId);
+
+    res.status(200).json({
+      success: true,
+      message: "Seller profile retrieved successfully",
+      data: profile,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to retrieve seller profile";
+
+    const statusCode =
+      message === "Invalid seller ID" ? 400 :
+      message === "Seller not found" ? 404 : 500;
+
+    res.status(statusCode).json({
+      success: false,
+      message,
+    });
+  }
+};
+
 export default {
   getAllUsers,
   getUserById,
   changeUserRole,
    blockUser,
   unblockUser,
+  getPublicSellerProfile,
 };
