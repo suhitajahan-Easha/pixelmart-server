@@ -1,6 +1,6 @@
 import { MongoClient, type Db } from "mongodb";
 import dotenv from "dotenv";
-
+import { createProductIndexes } from "../modules/product/product.model.ts";
 dotenv.config();
 
 const uri = process.env.MONGODB_URI;
@@ -14,11 +14,34 @@ const client = new MongoClient(uri);
 
 let db: Db;
 
+// const connectDB = async () => {
+//   try {
+//     await client.connect();
+
+//     db = client.db(dbName);
+//     const collections = await db.listCollections().toArray();
+
+//     console.log(
+//       "Collections:",
+//       collections.map((collection) => collection.name),
+//     );
+
+//     console.log("MongoDB connected successfully!");
+//   } catch (error) {
+//     console.error("MongoDB connection failed:", error);
+//     process.exit(1);
+//   }
+// };
+
 const connectDB = async () => {
   try {
     await client.connect();
 
     db = client.db(dbName);
+
+    // Create product indexes
+    await createProductIndexes();
+
     const collections = await db.listCollections().toArray();
 
     console.log(
@@ -27,6 +50,7 @@ const connectDB = async () => {
     );
 
     console.log("MongoDB connected successfully!");
+    console.log("Product indexes created successfully!");
   } catch (error) {
     console.error("MongoDB connection failed:", error);
     process.exit(1);
