@@ -6,7 +6,7 @@ import path from "path";
 import { getDB } from "../../config/db.ts";
 import { supabase } from "../../config/supabase.ts";
 import { uploadFile } from "../../utils/uploadfile.ts";
-import { createProduct, getSellerProducts,updateSellerProduct,deleteSellerProduct,updateProductStatus,getAllProducts,
+import { createProduct, getPublicProducts, getSellerProducts,updateSellerProduct,deleteSellerProduct,updateProductStatus,getAllProducts,
   archiveProduct, deleteAdminProduct, } from "./product.service.ts";
 
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
@@ -585,6 +585,118 @@ export const deleteAdminProductController = async (
       success: false,
       message:
         error instanceof Error ? error.message : "Failed to delete product",
+    });
+  }
+};
+
+
+export const getPublicProductsController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const {
+      search,
+      category,
+      minPrice,
+      maxPrice,
+      fileType,
+      sort,
+      page,
+      limit,
+    } = req.query;
+
+    // Validate price values
+    const parsedMinPrice =
+      minPrice !== undefined ? Number(minPrice) : undefined;
+
+    const parsedMaxPrice =
+      maxPrice !== undefined ? Number(maxPrice) : undefined;
+
+    if (
+      (parsedMinPrice !== undefined &&
+        (!Number.isFinite(parsedMinPrice) || parsedMinPrice < 0)) ||
+      (parsedMaxPrice !== undefined &&
+        (!Number.isFinite(parsedMaxPrice) || parsedMaxPrice < 0))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid price range",
+      });
+    }
+
+    if (
+      parsedMinPrice !== undefined &&
+      parsedMaxPrice !== undefined &&
+      parsedMinPrice > parsedMaxPrice
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimum price cannot exceed maximum price",
+      });
+    }
+
+    // Validate sorting
+    const allowedSorts = [
+      "price_asc",
+      "price_desc",
+      "newest",
+      "popular",
+    ];
+
+    const sortValue = String(sort || "newest");
+
+    if (!allowedSorts.includes(sortValue)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sorting option",
+      });
+    }
+
+    // Validate pagination
+    const parsedPage = Number(page || 1);
+    const parsedLimit = Number(limit || 8);
+
+    if (
+      !Number.isInteger(parsedPage) ||
+      parsedPage < 1 ||
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 50
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid pagination values",
+      });
+    }
+
+    const result = await getPublicProducts({
+      search: typeof search === "string" ? search.trim() : undefined,
+      category: typeof category === "string" ? category : undefined,
+      minPrice: parsedMinPrice,
+      maxPrice: parsedMaxPrice,
+      fileType: typeof fileType === "string" ? fileType : undefined,
+      sort: sortValue as
+        | "price_asc"
+        | "price_desc"
+        | "newest"
+        | "popular",
+      page: parsedPage,
+      limit: parsedLimit,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Public products retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to retrieve products",
     });
   }
 };

@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { createProductController,getSellerProductsController, updateSellerProductController, deleteSellerProductController,   updateProductStatusController,} from "./product.controller.ts";
+import { createProductController,getSellerProductsController, updateSellerProductController, 
+  deleteSellerProductController,   updateProductStatusController, getPublicProductsController} from "./product.controller.ts";
 
 import { upload } from "../../middlewares/upload.middleware.ts";
 
@@ -17,6 +18,7 @@ router.patch("/:productId", updateSellerProductController);
 
 // Permanently delete seller product
 router.delete("/:productId", deleteSellerProductController);
+router.get("/", getPublicProductsController);
 
 
 export default router;

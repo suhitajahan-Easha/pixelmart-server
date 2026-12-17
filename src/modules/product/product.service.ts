@@ -226,3 +226,170 @@ export const deleteAdminProduct = async (productId: string) => {
 
   return result;
 };
+
+
+
+export interface PublicProductFilters {
+  search?: string;
+  category?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  fileType?: string;
+  sort?: "price_asc" | "price_desc" | "newest" | "popular";
+  page?: number;
+  limit?: number;
+}
+
+export const getPublicProducts = async (
+  filters: PublicProductFilters
+) => {
+  const {
+    search,
+    category,
+    minPrice,
+    maxPrice,
+    fileType,
+    sort = "newest",
+    page = 1,
+    limit = 8,
+  } = filters;
+
+  const query: Record<string, any> = {
+    status: "approved",
+  };
+
+  // Search by product name and description
+  if (search) {
+    query.$or = [
+      { name: { $regex: search, $options: "i" } },
+      { description: { $regex: search, $options: "i" } },
+    ];
+  }
+
+  // Category filter
+  if (category) {
+    query.category = category;
+  }
+
+  // File type filter
+  if (fileType) {
+    query.fileType = fileType;
+  }
+
+  // Effective selling price filter
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    query.$expr = {
+      $and: [
+        ...(minPrice !== undefined
+          ? [
+              {
+                $gte: [
+                  { $ifNull: ["$discountPrice", "$regularPrice"] },
+                  minPrice,
+                ],
+              },
+            ]
+          : []),
+        ...(maxPrice !== undefined
+          ? [
+              {
+                $lte: [
+                  { $ifNull: ["$discountPrice", "$regularPrice"] },
+                  maxPrice,
+                ],
+              },
+            ]
+          : []),
+      ],
+    };
+  }
+
+  // Sorting
+  let sortOption: Record<string, 1 | -1> = {
+    createdAt: -1,
+  };
+
+  if (sort === "price_asc") {
+    sortOption = { regularPrice: 1 };
+  } else if (sort === "price_desc") {
+    sortOption = { regularPrice: -1 };
+  }
+
+  const collection = getProductCollection();
+
+  const currentPage = Math.max(1, page);
+  const perPage = Math.min(50, Math.max(1, limit));
+  const skip = (currentPage - 1) * perPage;
+
+  // Get total matching products
+  const totalProducts = await collection.countDocuments(query);
+
+  // Get products for current page
+  const products = await collection
+    .aggregate([
+      { $match: query },
+      {
+        $addFields: {
+          sellingPrice: {
+            $ifNull: ["$discountPrice", "$regularPrice"],
+          },
+        },
+      },
+      {
+        $sort:
+          sort === "price_asc"
+            ? { sellingPrice: 1 }
+            : sort === "price_desc"
+              ? { sellingPrice: -1 }
+              : sortOption,
+      },
+      { $skip: skip },
+      { $limit: perPage },
+      {
+        $lookup: {
+          from: "user",
+          let: { sellerId: "$sellerId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: [
+                    "$_id",
+                    { $toObjectId: "$$sellerId" },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                name: 1,
+              },
+            },
+          ],
+          as: "seller",
+        },
+      },
+      {
+        $unwind: {
+          path: "$seller",
+          preserveNullAndEmptyArrays: true,
+        },
+      },
+      {
+        $project: {
+          fileKey: 0,
+        },
+      },
+    ])
+    .toArray();
+
+  return {
+    products,
+    pagination: {
+      currentPage,
+      totalPages: Math.ceil(totalProducts / perPage),
+      totalProducts,
+      limit: perPage,
+    },
+  };
+};
