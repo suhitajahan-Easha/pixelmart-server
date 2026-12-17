@@ -1,0 +1,243 @@
+
+import type { Request, Response } from "express";
+import { ObjectId } from "mongodb";
+import path from "path";
+
+import { getDB } from "../../config/db.ts";
+import { supabase } from "../../config/supabase.ts";
+import { uploadFile } from "../../utils/uploadfile.ts";
+import { createProduct, getSellerProducts } from "./product.service.ts";
+
+const bucketName = process.env.SUPABASE_BUCKET_NAME;
+
+const allowedExtensions = [
+  ".zip",
+  ".rar",
+  ".pdf",
+  ".psd",
+  ".fig",
+  ".ai",
+  ".sketch",
+  ".html",
+  ".css",
+  ".js",
+  ".ts",
+];
+
+export const createProductController = async (
+  req: Request,
+  res: Response
+) => {
+  let uploadedFileKey: string | null = null;
+
+  try {
+    const {
+      name,
+      category,
+      shortDescription,
+      description,
+      thumbnail,
+      previewImages,
+      regularPrice,
+      discountPrice,
+      tags,
+      sellerId,
+    } = req.body;
+
+    // 1. Required field validation
+    if (
+      !name?.trim() ||
+      !category?.trim() ||
+      !shortDescription?.trim() ||
+      !description?.trim() ||
+      !thumbnail?.trim() ||
+      !previewImages ||
+      !regularPrice ||
+      !tags ||
+      !sellerId
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide all required product information",
+      });
+    }
+
+    // 2. Validate seller ID
+    if (!ObjectId.isValid(sellerId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid seller ID",
+      });
+    }
+
+    const seller = await getDB().collection("user").findOne({
+      _id: new ObjectId(sellerId),
+      role: "seller",
+      status: { $ne: "blocked" },
+    });
+
+    if (!seller) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active sellers can submit products",
+      });
+    }
+
+    // 3. Parse and validate arrays
+    let parsedPreviewImages: string[];
+    let parsedTags: string[];
+
+    try {
+      parsedPreviewImages = JSON.parse(previewImages);
+      parsedTags = JSON.parse(tags);
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: "Preview images and tags must be valid JSON arrays",
+      });
+    }
+
+    if (
+      !Array.isArray(parsedPreviewImages) ||
+      !Array.isArray(parsedTags) ||
+      !parsedPreviewImages.every((item) => typeof item === "string" && item.trim()) ||
+      !parsedTags.every((item) => typeof item === "string" && item.trim())
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Preview images and tags must contain valid text values",
+      });
+    }
+
+    if (
+      parsedPreviewImages.length === 0 ||
+      parsedPreviewImages.length > 5
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide between 1 and 5 preview images",
+      });
+    }
+
+    // 4. Validate prices
+    const price = Number(regularPrice);
+    const discount = discountPrice ? Number(discountPrice) : undefined;
+
+    if (!Number.isFinite(price) || price <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Regular price must be greater than zero",
+      });
+    }
+
+    if (
+      discount !== undefined &&
+      (!Number.isFinite(discount) || discount <= 0 || discount >= price)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Discount price must be positive and lower than regular price",
+      });
+    }
+
+    // 5. Validate product file
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "Product file is required",
+      });
+    }
+
+    const extension = path.extname(req.file.originalname).toLowerCase();
+
+    if (!allowedExtensions.includes(extension)) {
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported product file type",
+      });
+    }
+
+    // 6. Upload file to private Supabase Storage
+    uploadedFileKey = await uploadFile(req.file);
+
+    // 7. Prepare product data
+    const product = {
+      name: name.trim(),
+      category: category.trim(),
+      shortDescription: shortDescription.trim(),
+      description: description.trim(),
+      thumbnail: thumbnail.trim(),
+      previewImages: parsedPreviewImages,
+      fileKey: uploadedFileKey,
+      fileType: extension.replace(".", ""),
+      fileSize: req.file.size,
+      regularPrice: price,
+      discountPrice: discount,
+      tags: parsedTags,
+      sellerId,
+      status: "pending" as const,
+    };
+
+    // 8. Save product in MongoDB
+    const result = await createProduct(product);
+
+    return res.status(201).json({
+      success: true,
+      message: "Product submitted for admin approval",
+      data: {
+        productId: result.insertedId,
+        ...product,
+      },
+    });
+  } catch (error) {
+    // 9. Remove uploaded file if MongoDB saving fails
+    if (uploadedFileKey && bucketName) {
+      await supabase.storage
+        .from(bucketName)
+        .remove([uploadedFileKey]);
+    }
+
+    console.error("Product creation error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to create product",
+    });
+  }
+};
+
+export const getSellerProductsController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const sellerId = Array.isArray(req.params.sellerId)
+  ? req.params.sellerId[0]
+  : req.params.sellerId;
+
+    if (!sellerId) {
+      return res.status(400).json({
+        success: false,
+        message: "Seller ID is required",
+      });
+    }
+
+    const products = await getSellerProducts(sellerId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Seller products fetched successfully",
+      data: products,
+    });
+  } catch (error) {
+    console.error("Get seller products error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch seller products",
+    });
+  }
+};
