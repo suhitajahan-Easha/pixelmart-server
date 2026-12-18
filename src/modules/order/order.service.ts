@@ -156,8 +156,157 @@ export const getBuyerOrders = async (buyerId: string) => {
 
   return orders;
 };
+
+//get all orders admin
+export const getAllOrders = async (
+  search?: string,
+  status?: string
+) => {
+  const match: Record<string, unknown> = {};
+
+  if (status && ["pending", "completed", "cancelled"].includes(status)) {
+    match.orderStatus = status;
+  }
+
+  if (search) {
+    const searchConditions: Record<string, unknown>[] = [
+      { "buyer.email": { $regex: search, $options: "i" } },
+    ];
+
+    if (ObjectId.isValid(search)) {
+      searchConditions.push({ _id: new ObjectId(search) });
+    }
+
+    const orders = await orderModel()
+      .aggregate([
+        {
+          $lookup: {
+            from: "user",
+            let: { buyerId: { $toObjectId: "$buyerId" } },
+            pipeline: [
+              {
+                $match: {
+                  $expr: { $eq: ["$_id", "$$buyerId"] },
+                },
+              },
+              {
+                $project: {
+                  name: 1,
+                  email: 1,
+                },
+              },
+            ],
+            as: "buyer",
+          },
+        },
+        { $addFields: { buyer: { $arrayElemAt: ["$buyer", 0] } } },
+        { $match: { ...match, $or: searchConditions } },
+        { $sort: { createdAt: -1 } },
+      ])
+      .toArray();
+
+    return orders;
+  }
+
+  return orderModel()
+    .aggregate([
+      {
+        $lookup: {
+          from: "user",
+          let: { buyerId: { $toObjectId: "$buyerId" } },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ["$_id", "$$buyerId"] },
+              },
+            },
+            { $project: { name: 1, email: 1 } },
+          ],
+          as: "buyer",
+        },
+      },
+      { $addFields: { buyer: { $arrayElemAt: ["$buyer", 0] } } },
+      { $match: match },
+      { $sort: { createdAt: -1 } },
+    ])
+    .toArray();
+};
+
+export const getSellerSales = async (sellerId: string) => {
+  if (!ObjectId.isValid(sellerId)) {
+    throw new Error("Invalid seller ID");
+  }
+
+  return orderModel()
+    .aggregate([
+      { $match: { paymentStatus: "paid" } },
+      { $unwind: "$items" },
+      { $match: { "items.sellerId": sellerId } },
+      {
+        $project: {
+          _id: 1,
+          createdAt: 1,
+          orderStatus: 1,
+          product: "$items",
+          grossSale: "$items.finalPrice",
+          commission: {
+            $multiply: ["$items.finalPrice", 0.1],
+          },
+          netEarnings: {
+            $multiply: ["$items.finalPrice", 0.9],
+          },
+        },
+      },
+      { $sort: { createdAt: -1 } },
+    ])
+    .toArray();
+};
+
+export const getSellerEarnings = async (sellerId: string) => {
+  if (!ObjectId.isValid(sellerId)) {
+    throw new Error("Invalid seller ID");
+  }
+
+  const result = await orderModel()
+    .aggregate([
+      { $match: { paymentStatus: "paid" } },
+      { $unwind: "$items" },
+      { $match: { "items.sellerId": sellerId } },
+      {
+        $group: {
+          _id: null,
+          totalGrossSales: { $sum: "$items.finalPrice" },
+          totalCommission: {
+            $sum: { $multiply: ["$items.finalPrice", 0.1] },
+          },
+          totalNetEarnings: {
+            $sum: { $multiply: ["$items.finalPrice", 0.9] },
+          },
+          totalSales: { $sum: 1 },
+        },
+      },
+    ])
+    .toArray();
+
+  const history = await getSellerSales(sellerId);
+
+  return {
+    summary: result[0] || {
+      totalGrossSales: 0,
+      totalCommission: 0,
+      totalNetEarnings: 0,
+      totalSales: 0,
+    },
+    history,
+  };
+};
+
+
 export default {
   createOrder,
    hasPurchasedProduct,
    getBuyerOrders,
+   getAllOrders,
+  getSellerSales,
+  getSellerEarnings,
 };

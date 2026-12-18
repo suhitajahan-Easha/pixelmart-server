@@ -76,8 +76,32 @@ const verifyCheckoutSession = async (req: Request, res: Response) => {
     });
   }
 };
+//admin 
 
+const getAllPayments = async (req: Request, res: Response) => {
+  try {
+    const search = String(req.query.search || "");
+    const status = String(req.query.status || "");
+
+    const payments = await paymentService.getAllPayments(search, status);
+
+    res.status(200).json({
+      success: true,
+      message: "Payments retrieved successfully",
+      data: payments,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get payments";
+
+    res.status(500).json({
+      success: false,
+      message,
+    });
+  }
+};
 export default {
   createCheckoutSession,
   verifyCheckoutSession,
+  getAllPayments,
 };

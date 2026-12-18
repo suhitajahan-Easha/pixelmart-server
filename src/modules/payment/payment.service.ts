@@ -153,7 +153,91 @@ const verifyCheckoutSession = async (sessionId: string) => {
   };
 };
 
+
+const getAllPayments = async (
+  search?: string,
+  status?: string
+) => {
+  const match: Record<string, unknown> = {};
+
+  if (status && ["pending", "paid", "failed"].includes(status)) {
+    match.paymentStatus = status;
+  }
+
+  const pipeline: any[] = [
+    {
+      $lookup: {
+        from: "user",
+        let: { buyerId: { $toObjectId: "$buyerId" } },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ["$_id", "$$buyerId"] },
+            },
+          },
+          {
+            $project: {
+              name: 1,
+              email: 1,
+            },
+          },
+        ],
+        as: "buyer",
+      },
+    },
+    {
+      $addFields: {
+        buyer: { $arrayElemAt: ["$buyer", 0] },
+      },
+    },
+    {
+      $lookup: {
+        from: "orders",
+        let: { orderId: "$orderId" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $eq: [{ $toString: "$_id" }, "$$orderId"],
+              },
+            },
+          },
+          {
+            $project: {
+              totalAmount: 1,
+              orderStatus: 1,
+              items: 1,
+            },
+          },
+        ],
+        as: "order",
+      },
+    },
+    {
+      $addFields: {
+        order: { $arrayElemAt: ["$order", 0] },
+      },
+    },
+  ];
+
+  if (search) {
+    pipeline.push({
+      $match: {
+        transactionId: { $regex: search, $options: "i" },
+      },
+    });
+  }
+
+  pipeline.push(
+    { $match: match },
+    { $sort: { createdAt: -1 } }
+  );
+
+  return paymentModel().aggregate(pipeline).toArray();
+};
+
 export default {
   createCheckoutSession,
    verifyCheckoutSession,
+   getAllPayments,
 };

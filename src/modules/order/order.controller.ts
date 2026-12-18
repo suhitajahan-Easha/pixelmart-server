@@ -96,8 +96,82 @@ const getBuyerOrders = async (req: Request, res: Response) => {
   }
 };
 
+// Admin: Get all orders
+const getAllOrders = async (req: Request, res: Response) => {
+  try {
+    const search = String(req.query.search || "");
+    const status = String(req.query.status || "");
+
+    const orders = await orderService.getAllOrders(search, status);
+
+    res.status(200).json({
+      success: true,
+      message: "All orders retrieved successfully",
+      data: orders,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get orders";
+
+    res.status(500).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+// Seller: Get sales
+const getSellerSales = async (req: Request, res: Response) => {
+  try {
+    const sellerId = String(req.params.sellerId);
+
+    const sales = await orderService.getSellerSales(sellerId);
+
+    res.status(200).json({
+      success: true,
+      message: "Seller sales retrieved successfully",
+      data: sales,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get seller sales";
+
+    res.status(message === "Invalid seller ID" ? 400 : 500).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+// Seller: Get earnings
+const getSellerEarnings = async (req: Request, res: Response) => {
+  try {
+    const earnings = await orderService.getSellerEarnings(
+      String(req.params.sellerId)
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Seller earnings retrieved successfully",
+      data: earnings,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get seller earnings";
+
+    res.status(message === "Invalid seller ID" ? 400 : 500).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+
 export default {
   createOrder,
   checkProductPurchase,
   getBuyerOrders,
+   getAllOrders,
+  getSellerSales,
+  getSellerEarnings,
 };
