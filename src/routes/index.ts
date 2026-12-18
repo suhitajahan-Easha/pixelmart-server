@@ -7,6 +7,8 @@ import sellerApplicationRoutes from "../modules/sellerApplication/sellerApplicat
 import publicProductRoutes from "../modules/product/product.public.route.ts";
 import adminDashboardRoutes from "../modules/adminDashboard/adminDashboard.route.ts";
 import userPublicRouter from "../modules/user/user.public.route.ts";
+import orderRouter from "../modules/order/order.route.ts";
+import paymentRouter from "../modules/payment/payment.route.ts";
 
 
 const router = Router();
@@ -19,6 +21,7 @@ router.use("/seller-applications", sellerApplicationRoutes);
 router.use("/products", publicProductRoutes);
 router.use("/admin/dashboard", adminDashboardRoutes);
 router.use("/sellers", userPublicRouter);
-
+router.use("/orders", orderRouter);
+router.use("/payments", paymentRouter);
 
 export default router;

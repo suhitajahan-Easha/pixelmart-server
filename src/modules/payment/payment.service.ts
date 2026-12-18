@@ -1,0 +1,158 @@
+
+import { ObjectId } from "mongodb";
+import stripe from "../../config/stripe.ts";
+import orderModel from "../order/order.model.ts";
+import paymentModel from "./payment.model.ts";
+
+const createCheckoutSession = async (
+  orderId: string,
+  buyerId: string
+) => {
+  if (!ObjectId.isValid(orderId) || !ObjectId.isValid(buyerId)) {
+    throw new Error("Invalid order or buyer ID");
+  }
+
+  // Find the buyer's order
+  const order = await orderModel().findOne({
+    _id: new ObjectId(orderId),
+    buyerId,
+  });
+
+  if (!order) {
+    throw new Error("Order not found");
+  }
+
+  if (order.paymentStatus !== "pending") {
+    throw new Error("This order cannot be paid");
+  }
+
+  if (order.totalAmount <= 0) {
+    throw new Error("Invalid order amount");
+  }
+
+  const frontendUrl = process.env.CORS_ORIGIN;
+
+  if (!frontendUrl) {
+    throw new Error("FRONTEND_URL is not configured");
+  }
+
+  // Create Stripe Checkout Session
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    line_items: order.items.map((item) => ({
+      price_data: {
+        currency: "usd",
+        product_data: {
+          name: item.productName,
+        },
+        unit_amount: Math.round(
+          (item.finalPrice / item.quantity) * 100
+        ),
+      },
+      quantity: item.quantity,
+    })),
+    metadata: {
+      orderId,
+      buyerId,
+    },
+    success_url: `${frontendUrl}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${frontendUrl}/payment-cancelled?orderId=${orderId}`,
+  });
+
+  if (!session.url) {
+    throw new Error("Failed to create Stripe Checkout URL");
+  }
+
+  // Save payment information
+  await paymentModel().insertOne({
+    orderId,
+    buyerId,
+    checkoutSessionId: session.id,
+    paymentGateway: "stripe",
+    amount: order.totalAmount,
+    paymentStatus: "pending",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  return {
+    checkoutUrl: session.url,
+    sessionId: session.id,
+  };
+};
+
+
+const verifyCheckoutSession = async (sessionId: string) => {
+  if (!sessionId) {
+    throw new Error("Session ID is required");
+  }
+
+  // Retrieve session directly from Stripe
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+  if (session.payment_status !== "paid") {
+    throw new Error("Payment has not been completed");
+  }
+
+  const orderId = session.metadata?.orderId;
+  const buyerId = session.metadata?.buyerId;
+
+  if (!orderId || !buyerId) {
+    throw new Error("Invalid payment session");
+  }
+
+  // Find payment record
+  const payment = await paymentModel().findOne({
+    checkoutSessionId: sessionId,
+    orderId,
+    buyerId,
+  });
+
+  if (!payment) {
+    throw new Error("Payment record not found");
+  }
+
+  // Update payment record
+  await paymentModel().updateOne(
+    { _id: payment._id },
+    {
+      $set: {
+        paymentStatus: "paid",
+        transactionId:
+          typeof session.payment_intent === "string"
+            ? session.payment_intent
+            : session.payment_intent?.id,
+        validationDate: new Date(),
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  // Update order payment status
+  await orderModel().updateOne(
+    {
+      _id: new ObjectId(orderId),
+      buyerId,
+    },
+    {
+      $set: {
+        paymentStatus: "paid",
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+  return {
+    orderId,
+    paymentStatus: "paid",
+    transactionId:
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : session.payment_intent?.id,
+  };
+};
+
+export default {
+  createCheckoutSession,
+   verifyCheckoutSession,
+};
