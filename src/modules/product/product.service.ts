@@ -27,6 +27,7 @@ import { ObjectId } from "mongodb";
 import type { IProduct } from "./product.interface.ts";
 import { getProductCollection } from "./product.model.ts";
 import { supabase } from "../../config/supabase.ts";
+import { getDB } from "../../config/db.ts";
 
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
@@ -447,4 +448,48 @@ export const getPublicProductById = async (productId: string) => {
     .toArray();
 
   return products[0] ?? null;
+};
+
+export const downloadProduct = async (
+  productId: string,
+  buyerId: string
+) => {
+  if (!ObjectId.isValid(productId) || !ObjectId.isValid(buyerId)) {
+    throw new Error("Invalid product or buyer ID");
+  }
+
+  if (!bucketName) {
+    throw new Error("Supabase bucket name is missing");
+  }
+
+  const product = await getProductCollection().findOne({
+    _id: new ObjectId(productId),
+    status: "approved",
+  });
+
+  if (!product) {
+    throw new Error("Product not found");
+  }
+
+  const order = await getDB().collection("orders").findOne({
+    buyerId,
+    paymentStatus: "paid",
+    "items.productId": productId,
+  });
+
+  if (!order) {
+    throw new Error("You have not purchased this product");
+  }
+
+  const { data, error } = await supabase.storage
+    .from(bucketName)
+    .createSignedUrl(product.fileKey, 300);
+
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to generate download link");
+  }
+
+  return {
+    downloadUrl: data.signedUrl,
+  };
 };

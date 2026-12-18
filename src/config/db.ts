@@ -1,6 +1,7 @@
 import { MongoClient, type Db } from "mongodb";
 import dotenv from "dotenv";
 import { createProductIndexes } from "../modules/product/product.model.ts";
+import { createReviewIndexes } from "../modules/review/review.model.ts";
 dotenv.config();
 
 const uri = process.env.MONGODB_URI;
@@ -41,6 +42,7 @@ const connectDB = async () => {
 
     // Create product indexes
     await createProductIndexes();
+    await createReviewIndexes();
 
     const collections = await db.listCollections().toArray();
 

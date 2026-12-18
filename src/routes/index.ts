@@ -9,6 +9,7 @@ import adminDashboardRoutes from "../modules/adminDashboard/adminDashboard.route
 import userPublicRouter from "../modules/user/user.public.route.ts";
 import orderRouter from "../modules/order/order.route.ts";
 import paymentRouter from "../modules/payment/payment.route.ts";
+import reviewRoutes from "../modules/review/review.route.ts";
 
 
 const router = Router();
@@ -23,5 +24,6 @@ router.use("/admin/dashboard", adminDashboardRoutes);
 router.use("/sellers", userPublicRouter);
 router.use("/orders", orderRouter);
 router.use("/payments", paymentRouter);
+router.use("/reviews", reviewRoutes);
 
 export default router;

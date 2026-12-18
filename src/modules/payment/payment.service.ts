@@ -130,17 +130,18 @@ const verifyCheckoutSession = async (sessionId: string) => {
 
   // Update order payment status
   await orderModel().updateOne(
-    {
-      _id: new ObjectId(orderId),
-      buyerId,
+  {
+    _id: new ObjectId(orderId),
+    buyerId,
+  },
+  {
+    $set: {
+      paymentStatus: "paid",
+      orderStatus: "completed",
+      updatedAt: new Date(),
     },
-    {
-      $set: {
-        paymentStatus: "paid",
-        updatedAt: new Date(),
-      },
-    }
-  );
+  }
+);
 
   return {
     orderId,

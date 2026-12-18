@@ -93,6 +93,71 @@ const createOrder = async (
   };
 };
 
+export const hasPurchasedProduct = async (
+  productId: string,
+  buyerId: string
+) => {
+  if (!ObjectId.isValid(productId) || !ObjectId.isValid(buyerId)) {
+    throw new Error("Invalid product or buyer ID");
+  }
+
+  const order = await orderModel().findOne({
+    buyerId,
+    paymentStatus: "paid",
+    "items.productId": productId,
+  });
+
+  return Boolean(order);
+};
+
+export const getBuyerOrders = async (buyerId: string) => {
+  if (!ObjectId.isValid(buyerId)) {
+    throw new Error("Invalid buyer ID");
+  }
+
+  const orders = await orderModel()
+    .aggregate([
+      {
+        $match: { buyerId },
+      },
+      {
+        $lookup: {
+          from: "payments",
+          let: { orderId: { $toString: "$_id" } },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ["$orderId", "$$orderId"] },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                transactionId: 1,
+                paymentGateway: 1,
+                paymentStatus: 1,
+                validationDate: 1,
+              },
+            },
+          ],
+          as: "payment",
+        },
+      },
+      {
+        $addFields: {
+          payment: { $arrayElemAt: ["$payment", 0] },
+        },
+      },
+      {
+        $sort: { createdAt: -1 },
+      },
+    ])
+    .toArray();
+
+  return orders;
+};
 export default {
   createOrder,
+   hasPurchasedProduct,
+   getBuyerOrders,
 };

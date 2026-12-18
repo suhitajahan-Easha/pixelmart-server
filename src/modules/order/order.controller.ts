@@ -41,6 +41,63 @@ const createOrder = async (req: Request, res: Response) => {
   }
 };
 
+const checkProductPurchase = async (req: Request, res: Response) => {
+  try {
+    const productId = String(req.params.productId);
+    const { buyerId } = req.body;
+
+    if (!buyerId) {
+      return res.status(400).json({
+        success: false,
+        message: "Buyer ID is required",
+      });
+    }
+
+    const purchased = await orderService.hasPurchasedProduct(
+      productId,
+      buyerId
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Purchase status checked successfully",
+      data: { purchased },
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to check purchase";
+
+    res.status(message === "Invalid product or buyer ID" ? 400 : 500).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+const getBuyerOrders = async (req: Request, res: Response) => {
+  try {
+    const buyerId = String(req.params.buyerId);
+
+    const orders = await orderService.getBuyerOrders(buyerId);
+
+    res.status(200).json({
+      success: true,
+      message: "Buyer orders retrieved successfully",
+      data: orders,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get buyer orders";
+
+    res.status(message === "Invalid buyer ID" ? 400 : 500).json({
+      success: false,
+      message,
+    });
+  }
+};
+
 export default {
   createOrder,
+  checkProductPurchase,
+  getBuyerOrders,
 };

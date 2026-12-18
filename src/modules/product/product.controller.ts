@@ -3,11 +3,12 @@ import type { Request, Response } from "express";
 import { ObjectId } from "mongodb";
 import path from "path";
 
+
 import { getDB } from "../../config/db.ts";
 import { supabase } from "../../config/supabase.ts";
 import { uploadFile } from "../../utils/uploadfile.ts";
 import { createProduct, getPublicProducts, getSellerProducts,updateSellerProduct,deleteSellerProduct,updateProductStatus,getAllProducts,
-  archiveProduct, deleteAdminProduct,getPublicProductById } from "./product.service.ts";
+  archiveProduct, deleteAdminProduct,getPublicProductById,downloadProduct, } from "./product.service.ts";
 
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
@@ -733,6 +734,43 @@ export const getPublicProductByIdController = async (
         error instanceof Error
           ? error.message
           : "Failed to retrieve product",
+    });
+  }
+};
+
+
+export const downloadProductController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = Array.isArray(req.params.productId)
+      ? req.params.productId[0]
+      : req.params.productId;
+
+    const { buyerId } = req.body;
+
+    if (!productId || !buyerId) {
+      return res.status(400).json({
+        success: false,
+        message: "Product ID and buyer ID are required",
+      });
+    }
+
+    const result = await downloadProduct(productId, buyerId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Download link generated successfully",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to generate download link",
     });
   }
 };
