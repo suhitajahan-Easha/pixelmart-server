@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/(.*)",
-      "destination": "/dist/vercel.js"
+      "destination": "/dist/vercel.js?__path=/$1"
     }
   ]
 }

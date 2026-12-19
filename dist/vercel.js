@@ -11,6 +11,18 @@ const ensureConnected = () => {
     return connectionPromise;
 };
 export default async function handler(req, res) {
+    if (req.url && req.url.startsWith("/dist/vercel.js")) {
+        const parsed = new URL(req.url, "http://localhost");
+        const targetPath = parsed.searchParams.get("__path");
+        if (targetPath !== null) {
+            parsed.searchParams.delete("__path");
+            const normalizedPath = targetPath.startsWith("/")
+                ? targetPath
+                : `/${targetPath}`;
+            const query = parsed.searchParams.toString();
+            req.url = query ? `${normalizedPath}?${query}` : normalizedPath;
+        }
+    }
     await ensureConnected();
     return app(req, res);
 }
