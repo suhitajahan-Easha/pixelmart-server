@@ -1,10 +1,11 @@
 
 import { Router } from "express";
-import { getPublicProductsController,getPublicProductByIdController,downloadProductController, } from "./product.controller.ts";
+import { getPublicProductsController,getPublicProductByIdController,downloadProductController, getFeaturedCreatorsController, } from "./product.controller.ts";
 
 const router = Router();
 
 router.get("/", getPublicProductsController);
+router.get("/featured-creators", getFeaturedCreatorsController);
 router.get("/:productId", getPublicProductByIdController);
 router.post("/:productId/download", downloadProductController);
 

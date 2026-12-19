@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createProductController,getSellerProductsController, updateSellerProductController, 
-  deleteSellerProductController,   updateProductStatusController, getPublicProductsController} from "./product.controller.ts";
+  deleteSellerProductController,   updateProductStatusController, getPublicProductsController,} from "./product.controller.ts";
 
 import { upload } from "../../middlewares/upload.middleware.ts";
 
@@ -11,6 +11,10 @@ router.post(
   upload.single("productFile"),
   createProductController
 );
+
+
+
+
 router.get("/:sellerId", getSellerProductsController);
 
 // Update seller product

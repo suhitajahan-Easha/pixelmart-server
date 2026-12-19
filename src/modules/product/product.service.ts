@@ -241,6 +241,169 @@ export interface PublicProductFilters {
   limit?: number;
 }
 
+// export const getPublicProducts = async (
+//   filters: PublicProductFilters
+// ) => {
+//   const {
+//     search,
+//     category,
+//     minPrice,
+//     maxPrice,
+//     fileType,
+//     sort = "newest",
+//     page = 1,
+//     limit = 8,
+//   } = filters;
+
+//   const query: Record<string, any> = {
+//     status: "approved",
+//   };
+
+//   // Search by product name and description
+//   if (search) {
+//     query.$or = [
+//       { name: { $regex: search, $options: "i" } },
+//       { description: { $regex: search, $options: "i" } },
+//     ];
+//   }
+
+//   // Category filter
+//   // if (category) {
+//   //   query.category = category;
+//   // }
+//   // Category filter (case-insensitive)
+// if (category) {
+//   query.category = {
+//     $regex: `^${category}$`,
+//     $options: "i",
+//   };
+// }
+
+//   // File type filter
+//   if (fileType) {
+//     query.fileType = fileType;
+//   }
+
+//   // Effective selling price filter
+//   if (minPrice !== undefined || maxPrice !== undefined) {
+//     query.$expr = {
+//       $and: [
+//         ...(minPrice !== undefined
+//           ? [
+//               {
+//                 $gte: [
+//                   { $ifNull: ["$discountPrice", "$regularPrice"] },
+//                   minPrice,
+//                 ],
+//               },
+//             ]
+//           : []),
+//         ...(maxPrice !== undefined
+//           ? [
+//               {
+//                 $lte: [
+//                   { $ifNull: ["$discountPrice", "$regularPrice"] },
+//                   maxPrice,
+//                 ],
+//               },
+//             ]
+//           : []),
+//       ],
+//     };
+//   }
+
+//   // Sorting
+//   let sortOption: Record<string, 1 | -1> = {
+//     createdAt: -1,
+//   };
+
+//   if (sort === "price_asc") {
+//     sortOption = { regularPrice: 1 };
+//   } else if (sort === "price_desc") {
+//     sortOption = { regularPrice: -1 };
+//   }
+   
+
+//   const collection = getProductCollection();
+
+//   const currentPage = Math.max(1, page);
+//   const perPage = Math.min(50, Math.max(1, limit));
+//   const skip = (currentPage - 1) * perPage;
+
+//   // Get total matching products
+//   const totalProducts = await collection.countDocuments(query);
+
+//   // Get products for current page
+//   const products = await collection
+//     .aggregate([
+//       { $match: query },
+//       {
+//         $addFields: {
+//           sellingPrice: {
+//             $ifNull: ["$discountPrice", "$regularPrice"],
+//           },
+//         },
+//       },
+//       {
+//         $sort:
+//           sort === "price_asc"
+//             ? { sellingPrice: 1 }
+//             : sort === "price_desc"
+//               ? { sellingPrice: -1 }
+//               : sortOption,
+//       },
+//       { $skip: skip },
+//       { $limit: perPage },
+//       {
+//         $lookup: {
+//           from: "user",
+//           let: { sellerId: "$sellerId" },
+//           pipeline: [
+//             {
+//               $match: {
+//                 $expr: {
+//                   $eq: [
+//                     "$_id",
+//                     { $toObjectId: "$$sellerId" },
+//                   ],
+//                 },
+//               },
+//             },
+//             {
+//               $project: {
+//                 name: 1,
+//               },
+//             },
+//           ],
+//           as: "seller",
+//         },
+//       },
+//       {
+//         $unwind: {
+//           path: "$seller",
+//           preserveNullAndEmptyArrays: true,
+//         },
+//       },
+//       {
+//         $project: {
+//           fileKey: 0,
+//         },
+//       },
+//     ])
+//     .toArray();
+
+//   return {
+//     products,
+//     pagination: {
+//       currentPage,
+//       totalPages: Math.ceil(totalProducts / perPage),
+//       totalProducts,
+//       limit: perPage,
+//     },
+//   };
+// };
+
+
 export const getPublicProducts = async (
   filters: PublicProductFilters
 ) => {
@@ -267,9 +430,12 @@ export const getPublicProducts = async (
     ];
   }
 
-  // Category filter
+  // Category filter (case-insensitive)
   if (category) {
-    query.category = category;
+    query.category = {
+      $regex: `^${category}$`,
+      $options: "i",
+    };
   }
 
   // File type filter
@@ -311,9 +477,11 @@ export const getPublicProducts = async (
   };
 
   if (sort === "price_asc") {
-    sortOption = { regularPrice: 1 };
+    sortOption = { sellingPrice: 1 };
   } else if (sort === "price_desc") {
-    sortOption = { regularPrice: -1 };
+    sortOption = { sellingPrice: -1 };
+  } else if (sort === "popular") {
+    sortOption = { totalSales: -1, createdAt: -1 };
   }
 
   const collection = getProductCollection();
@@ -325,64 +493,120 @@ export const getPublicProducts = async (
   // Get total matching products
   const totalProducts = await collection.countDocuments(query);
 
-  // Get products for current page
-  const products = await collection
-    .aggregate([
-      { $match: query },
-      {
-        $addFields: {
-          sellingPrice: {
-            $ifNull: ["$discountPrice", "$regularPrice"],
-          },
+  // Build aggregation pipeline
+  const pipeline: any[] = [
+    { $match: query },
+    {
+      $addFields: {
+        sellingPrice: {
+          $ifNull: ["$discountPrice", "$regularPrice"],
         },
       },
-      {
-        $sort:
-          sort === "price_asc"
-            ? { sellingPrice: 1 }
-            : sort === "price_desc"
-              ? { sellingPrice: -1 }
-              : sortOption,
-      },
-      { $skip: skip },
-      { $limit: perPage },
+    },
+  ];
+
+  // Calculate total sales only for popular sorting
+  if (sort === "popular") {
+    pipeline.push(
       {
         $lookup: {
-          from: "user",
-          let: { sellerId: "$sellerId" },
+          from: "orders",
+          let: {
+            productId: { $toString: "$_id" },
+          },
           pipeline: [
             {
               $match: {
+                paymentStatus: "paid",
+              },
+            },
+            {
+              $unwind: "$items",
+            },
+            {
+              $match: {
                 $expr: {
-                  $eq: [
-                    "$_id",
-                    { $toObjectId: "$$sellerId" },
-                  ],
+                  $eq: ["$items.productId", "$$productId"],
                 },
               },
             },
             {
-              $project: {
-                name: 1,
+              $group: {
+                _id: null,
+                totalSales: {
+                  $sum: "$items.quantity",
+                },
               },
             },
           ],
-          as: "seller",
+          as: "salesData",
         },
       },
       {
-        $unwind: {
-          path: "$seller",
-          preserveNullAndEmptyArrays: true,
+        $addFields: {
+          totalSales: {
+            $ifNull: [
+              { $arrayElemAt: ["$salesData.totalSales", 0] },
+              0,
+            ],
+          },
         },
-      },
-      {
-        $project: {
-          fileKey: 0,
+      }
+    );
+  }
+
+  // Sorting, pagination and seller information
+  pipeline.push(
+    {
+      $sort: sortOption,
+    },
+    {
+      $skip: skip,
+    },
+    {
+      $limit: perPage,
+    },
+    {
+      $lookup: {
+        from: "user",
+        let: {
+          sellerId: "$sellerId",
         },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $eq: [
+                  "$_id",
+                  { $toObjectId: "$$sellerId" },
+                ],
+              },
+            },
+          },
+          {
+            $project: {
+              name: 1,
+            },
+          },
+        ],
+        as: "seller",
       },
-    ])
-    .toArray();
+    },
+    {
+      $unwind: {
+        path: "$seller",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+    {
+      $project: {
+        fileKey: 0,
+        salesData: 0,
+      },
+    }
+  );
+
+  const products = await collection.aggregate(pipeline).toArray();
 
   return {
     products,
@@ -492,4 +716,88 @@ export const downloadProduct = async (
   return {
     downloadUrl: data.signedUrl,
   };
+};
+
+
+
+// Get featured creators
+export const getFeaturedCreators = async () => {
+  const creators = await getProductCollection()
+    .aggregate([
+      // Only approved products
+      {
+        $match: {
+          status: "approved",
+        },
+      },
+
+      // Group products by seller
+      {
+        $group: {
+          _id: "$sellerId",
+          totalProducts: {
+            $sum: 1,
+          },
+        },
+      },
+
+      // Highest product count first
+      {
+        $sort: {
+          totalProducts: -1,
+        },
+      },
+
+      // Show only top 4 creators
+      {
+        $limit: 4,
+      },
+
+      // Get seller information
+      {
+        $lookup: {
+          from: "user",
+          let: {
+            sellerId: "$_id",
+          },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: [
+                    "$_id",
+                    { $toObjectId: "$$sellerId" },
+                  ],
+                },
+              },
+            },
+            {
+              $project: {
+                name: 1,
+                image: 1,
+              },
+            },
+          ],
+          as: "seller",
+        },
+      },
+
+      // Convert seller array to object
+      {
+        $unwind: "$seller",
+      },
+
+      // Final response
+      {
+        $project: {
+          _id: 1,
+          name: "$seller.name",
+          image: "$seller.image",
+          totalProducts: 1,
+        },
+      },
+    ])
+    .toArray();
+
+  return creators;
 };

@@ -10,6 +10,7 @@ import userPublicRouter from "../modules/user/user.public.route.ts";
 import orderRouter from "../modules/order/order.route.ts";
 import paymentRouter from "../modules/payment/payment.route.ts";
 import reviewRoutes from "../modules/review/review.route.ts";
+import chatRoutes from "../modules/chat/chat.route.ts";
 
 
 const router = Router();
@@ -25,5 +26,6 @@ router.use("/sellers", userPublicRouter);
 router.use("/orders", orderRouter);
 router.use("/payments", paymentRouter);
 router.use("/reviews", reviewRoutes);
+router.use("/chat", chatRoutes);
 
 export default router;

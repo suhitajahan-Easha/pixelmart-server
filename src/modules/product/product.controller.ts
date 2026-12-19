@@ -8,7 +8,7 @@ import { getDB } from "../../config/db.ts";
 import { supabase } from "../../config/supabase.ts";
 import { uploadFile } from "../../utils/uploadfile.ts";
 import { createProduct, getPublicProducts, getSellerProducts,updateSellerProduct,deleteSellerProduct,updateProductStatus,getAllProducts,
-  archiveProduct, deleteAdminProduct,getPublicProductById,downloadProduct, } from "./product.service.ts";
+  archiveProduct, deleteAdminProduct,getPublicProductById,downloadProduct, getFeaturedCreators, } from "./product.service.ts";
 
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
@@ -771,6 +771,29 @@ export const downloadProductController = async (
         error instanceof Error
           ? error.message
           : "Failed to generate download link",
+    });
+  }
+};
+
+// Get featured creators
+export const getFeaturedCreatorsController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const creators = await getFeaturedCreators();
+
+    return res.status(200).json({
+      success: true,
+      message: "Featured creators retrieved successfully",
+      data: creators,
+    });
+  } catch (error) {
+    console.error("Get featured creators error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve featured creators",
     });
   }
 };
