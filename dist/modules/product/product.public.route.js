@@ -1,0 +1,8 @@
+import { Router } from "express";
+import { getPublicProductsController, getPublicProductByIdController, downloadProductController, getFeaturedCreatorsController, } from "./product.controller.js";
+const router = Router();
+router.get("/", getPublicProductsController);
+router.get("/featured-creators", getFeaturedCreatorsController);
+router.get("/:productId", getPublicProductByIdController);
+router.post("/:productId/download", downloadProductController);
+export default router;
