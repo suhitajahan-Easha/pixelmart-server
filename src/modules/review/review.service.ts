@@ -5,7 +5,7 @@ import { reviewModel } from "./review.model.ts";
 import type { IReview } from "./review.interface.ts";
 
 // Helper: Get reviews with product and reviewer information
-const getReviewsWithDetails = async (match: Record<string, unknown>) => {
+const getReviewsWithDetails = async (match: Record<string, unknown>,limit?: number) => {
   return reviewModel()
     .aggregate([
       { $match: match },
@@ -51,7 +51,7 @@ const getReviewsWithDetails = async (match: Record<string, unknown>) => {
           "buyer.email": 0,
         },
       },
-      { $sort: { createdAt: -1 } },
+      { $sort: { createdAt: -1 } },...(limit ? [{ $limit: limit }] : []),
     ])
     .toArray();
 };
@@ -421,4 +421,61 @@ export const getProductRatingSummaries = async (
   });
 
   return summaries;
+};
+
+
+// 10. Get latest reviews for homepage
+export const getLatestPublicReviews = async () => {
+  return getReviewsWithDetails(
+    { status: "visible" },
+    4
+  );
+};
+
+// 11. Get overall public rating summary
+export const getOverallRatingSummary = async () => {
+  const result = await reviewModel()
+    .aggregate([
+      {
+        $match: {
+          status: "visible",
+        },
+      },
+      {
+        $group: {
+          _id: "$rating",
+          count: { $sum: 1 },
+        },
+      },
+    ])
+    .toArray();
+
+  const ratingDistribution: Record<string, number> = {
+    "5": 0,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0,
+  };
+
+  let totalReviews = 0;
+  let totalRating = 0;
+
+  result.forEach((item) => {
+    const rating = Number(item._id);
+    const count = item.count;
+
+    ratingDistribution[String(rating)] = count;
+    totalReviews += count;
+    totalRating += rating * count;
+  });
+
+  return {
+    averageRating:
+      totalReviews > 0
+        ? Number((totalRating / totalReviews).toFixed(2))
+        : 0,
+    totalReviews,
+    ratingDistribution,
+  };
 };

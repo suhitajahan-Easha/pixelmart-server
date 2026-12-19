@@ -9,10 +9,16 @@ import {
   getAllReviewsController,
   removeReviewController,
   getProductRatingSummaryController,
+   getLatestPublicReviewsController,
+   getOverallRatingSummaryController,
 } from "./review.controller.ts";
 
 const router = Router();
 
+// Public homepage reviews
+router.get("/public/latest", getLatestPublicReviewsController);
+// Public overall rating summary
+router.get("/public/summary", getOverallRatingSummaryController);
 // Buyer routes
 router.post("/", createReviewController);
 router.get("/buyer/:buyerId", getBuyerReviewsController);

@@ -33,6 +33,12 @@ const router = Router();
 const GEMINI_API_URL =
   "https://generativelanguage.googleapis.com/v1beta/models";
 
+const FALLBACK_MODELS = [
+  "gemini-2.5-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-2.0-flash",
+];
+
 type GeminiResponse = {
   candidates?: {
     content?: {
@@ -40,8 +46,35 @@ type GeminiResponse = {
     };
   }[];
   error?: {
+    code?: number;
+    status?: string;
     message?: string;
   };
+};
+
+const callGeminiModel = async (
+  modelName: string,
+  apiKey: string,
+  prompt: string
+) => {
+  const response = await fetch(
+    `${GEMINI_API_URL}/${modelName}:generateContent?key=${apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.5,
+          maxOutputTokens: 300,
+        },
+      }),
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+
+  const data = (await response.json().catch(() => null)) as GeminiResponse | null;
+  return { response, data };
 };
 
 router.post("/", async (req: Request, res: Response) => {
@@ -66,10 +99,27 @@ router.post("/", async (req: Request, res: Response) => {
       });
     }
 
-    // Use real approved products as context for the AI
+    // Fetch approved products and narrow down to the top 15 relevant items for fast responses
     const { products } = await getPublicProducts({ limit: 50 });
+    const keywords = message
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((word: string) => word.length > 2);
 
-    const catalog = products
+    const rankedProducts = [...products].sort((a, b) => {
+      const scoreProduct = (p: typeof a) => {
+        const text = `${p.name} ${p.category} ${(p.tags ?? []).join(" ")} ${p.shortDescription}`.toLowerCase();
+        return keywords.reduce(
+          (sum: number, kw: string) => sum + (text.includes(kw) ? 1 : 0),
+          0
+        );
+      };
+      return scoreProduct(b) - scoreProduct(a);
+    });
+
+    const contextProducts = rankedProducts.slice(0, 15);
+
+    const catalog = contextProducts
       .map((product, index) => {
         const hasDiscount =
           product.discountPrice != null &&
@@ -78,7 +128,7 @@ router.post("/", async (req: Request, res: Response) => {
           ? `$${product.discountPrice} (was $${product.regularPrice})`
           : `$${product.regularPrice}`;
 
-        return `${index + 1}. ${product.name} | ${product.category} | ${price} | tags: ${(product.tags ?? []).join(", ")} | ${product.shortDescription}`;
+        return `${index + 1}. ${product.name} | ${product.category} | ${price} | ${(product.tags ?? []).slice(0, 4).join(", ")}`;
       })
       .join("\n");
 
@@ -95,50 +145,77 @@ router.post("/", async (req: Request, res: Response) => {
       `User request: ${message}`,
     ].join("\n");
 
-    const modelName = model.replace(/^models\//, "");
+    const primaryModel = model.replace(/^models\//, "");
+    const modelsToTry = [
+      primaryModel,
+      ...FALLBACK_MODELS.filter((m) => m !== primaryModel),
+    ];
 
-    const response = await fetch(
-      `${GEMINI_API_URL}/${modelName}:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 1024,
-          },
-        }),
-        signal: AbortSignal.timeout(30000),
+    let reply = "";
+    let lastErrorMessage = "AI service returned an error";
+    let sawTimeout = false;
+
+    for (const currentModel of modelsToTry) {
+      try {
+        const { response, data } = await callGeminiModel(
+          currentModel,
+          apiKey,
+          prompt
+        );
+
+        if (!response.ok) {
+          lastErrorMessage =
+            data?.error?.message || `AI service error (${response.status})`;
+          console.error(`Gemini API error (${currentModel}):`, data);
+
+          // Retry with next fallback model on overload, rate-limit, or unavailable model
+          if ([404, 429, 500, 503].includes(response.status)) {
+            continue;
+          }
+
+          return res.status(502).json({
+            success: false,
+            message: lastErrorMessage,
+          });
+        }
+
+        const candidateText =
+          data?.candidates?.[0]?.content?.parts
+            ?.map((part) => part.text ?? "")
+            .join("")
+            .trim() ?? "";
+
+        if (candidateText) {
+          reply = candidateText;
+          break;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === "TimeoutError") {
+          sawTimeout = true;
+          console.error(`Gemini timeout (${currentModel})`);
+          continue;
+        }
+        throw err;
       }
-    );
-
-    const data = (await response.json().catch(() => null)) as GeminiResponse | null;
-
-    if (!response.ok) {
-      console.error("Gemini API error:", data);
-      return res.status(502).json({
-        success: false,
-        message: data?.error?.message || "AI service returned an error",
-      });
     }
 
-    const reply =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text ?? "")
-        .join("")
-        .trim() ?? "";
-
     if (!reply) {
+      if (sawTimeout) {
+        return res.status(504).json({
+          success: false,
+          message: "AI took too long to respond. Please try again.",
+        });
+      }
+
       return res.status(502).json({
         success: false,
-        message: "AI did not return a response. Please try again.",
+        message: lastErrorMessage,
       });
     }
 
     // Match the products the AI mentioned so the frontend can show cards
     const lowerReply = reply.toLowerCase();
-    const recommendedProducts = products
+    const recommendedProducts = contextProducts
       .filter((product) =>
         lowerReply.includes(String(product.name).toLowerCase())
       )
@@ -154,13 +231,6 @@ router.post("/", async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("Chat error:", error);
-
-    if (error instanceof Error && error.name === "TimeoutError") {
-      return res.status(504).json({
-        success: false,
-        message: "AI took too long to respond. Please try again.",
-      });
-    }
 
     return res.status(500).json({
       success: false,

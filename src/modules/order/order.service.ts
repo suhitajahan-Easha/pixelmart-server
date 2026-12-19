@@ -2,6 +2,7 @@
 import { ObjectId } from "mongodb";
 import orderModel from "./order.model.ts";
 import { getProductCollection } from "../product/product.model.ts";
+import { reviewModel } from "../review/review.model.ts";
 import type { IOrder, IOrderItem } from "./order.interface.ts";
 
 interface RequestedOrderItem {
@@ -302,6 +303,177 @@ export const getSellerEarnings = async (sellerId: string) => {
 };
 
 
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+const getSellerOverview = async (sellerId: string) => {
+  if (!ObjectId.isValid(sellerId)) {
+    throw new Error("Invalid seller ID");
+  }
+
+  const [productAgg, orderAgg] = await Promise.all([
+    getProductCollection()
+      .aggregate([
+        { $match: { sellerId } },
+        {
+          $facet: {
+            total: [{ $count: "count" }],
+            approved: [{ $match: { status: "approved" } }, { $count: "count" }],
+            pending: [{ $match: { status: "pending" } }, { $count: "count" }],
+            rejected: [{ $match: { status: "rejected" } }, { $count: "count" }],
+            products: [
+              {
+                $project: {
+                  _id: { $toString: "$_id" },
+                  category: 1,
+                },
+              },
+            ],
+          },
+        },
+      ])
+      .toArray(),
+
+    orderModel()
+      .aggregate([
+        { $match: { paymentStatus: "paid", "items.sellerId": sellerId } },
+        { $unwind: "$items" },
+        { $match: { "items.sellerId": sellerId } },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  totalSales: { $sum: "$items.quantity" },
+                  estimatedEarnings: {
+                    $sum: { $multiply: ["$items.finalPrice", 0.9] },
+                  },
+                },
+              },
+            ],
+            monthly: [
+              {
+                $group: {
+                  _id: {
+                    year: { $year: "$createdAt" },
+                    month: { $month: "$createdAt" },
+                  },
+                  sales: { $sum: "$items.quantity" },
+                  earnings: {
+                    $sum: { $multiply: ["$items.finalPrice", 0.9] },
+                  },
+                },
+              },
+              { $sort: { "_id.year": 1, "_id.month": 1 } },
+              { $limit: 12 },
+            ],
+            bestSelling: [
+              {
+                $group: {
+                  _id: "$items.productId",
+                  name: { $first: "$items.productName" },
+                  sales: { $sum: "$items.quantity" },
+                  revenue: {
+                    $sum: { $multiply: ["$items.finalPrice", 0.9] },
+                  },
+                },
+              },
+              { $sort: { sales: -1, revenue: -1 } },
+              { $limit: 5 },
+            ],
+          },
+        },
+      ])
+      .toArray(),
+  ]);
+
+  const productFacet = productAgg[0] ?? {};
+  const orderFacet = orderAgg[0] ?? {};
+
+  const sellerProducts = (productFacet.products ?? []) as {
+    _id: string;
+    category: string;
+  }[];
+
+  const categoryById = new Map(
+    sellerProducts.map((item) => [item._id, item.category])
+  );
+  const sellerProductIds = sellerProducts.map((item) => item._id);
+
+  let averageRating = 0;
+  if (sellerProductIds.length > 0) {
+    const ratingAgg = await reviewModel()
+      .aggregate([
+        {
+          $match: {
+            productId: { $in: sellerProductIds },
+            status: "visible",
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            averageRating: { $avg: "$rating" },
+          },
+        },
+      ])
+      .toArray();
+
+    averageRating = Number((ratingAgg[0]?.averageRating ?? 0).toFixed(1));
+  }
+
+  const totals = orderFacet.totals?.[0] ?? {};
+  const monthlyRaw = (orderFacet.monthly ?? []) as {
+    _id: { year: number; month: number };
+    sales: number;
+    earnings: number;
+  }[];
+  const bestSellingRaw = (orderFacet.bestSelling ?? []) as {
+    _id: string;
+    name: string;
+    sales: number;
+    revenue: number;
+  }[];
+
+  return {
+    stats: {
+      totalProducts: productFacet.total?.[0]?.count ?? 0,
+      approvedProducts: productFacet.approved?.[0]?.count ?? 0,
+      pendingProducts: productFacet.pending?.[0]?.count ?? 0,
+      rejectedProducts: productFacet.rejected?.[0]?.count ?? 0,
+      totalSales: totals.totalSales ?? 0,
+      estimatedEarnings: Number((totals.estimatedEarnings ?? 0).toFixed(2)),
+      averageRating,
+    },
+    monthlyStats: monthlyRaw.map((entry) => ({
+      label: `${MONTH_NAMES[(entry._id.month - 1) % 12]} ${entry._id.year}`,
+      sales: entry.sales,
+      earnings: Number(entry.earnings.toFixed(2)),
+    })),
+    bestSellingProducts: bestSellingRaw.map((item) => ({
+      _id: item._id,
+      name: item.name,
+      category: categoryById.get(item._id) || "Digital Asset",
+      sales: item.sales,
+      revenue: Number(item.revenue.toFixed(2)),
+    })),
+  };
+};
+
+
 export default {
   createOrder,
    hasPurchasedProduct,
@@ -309,4 +481,5 @@ export default {
    getAllOrders,
   getSellerSales,
   getSellerEarnings,
+  getSellerOverview,
 };

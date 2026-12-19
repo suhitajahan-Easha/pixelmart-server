@@ -271,3 +271,50 @@ export const getProductRatingSummaryController = async (
     });
   }
 };
+
+
+// Get latest public reviews for homepage
+export const getLatestPublicReviewsController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+   const reviews = await reviewService.getLatestPublicReviews();
+
+    return res.status(200).json({
+      success: true,
+      message: "Latest reviews retrieved successfully",
+      data: reviews,
+    });
+  } catch (error) {
+    console.error("Get latest reviews error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve latest reviews",
+    });
+  }
+};
+
+// Get overall public rating summary
+export const getOverallRatingSummaryController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const summary = await reviewService.getOverallRatingSummary();
+
+    return res.status(200).json({
+      success: true,
+      message: "Overall rating summary retrieved successfully",
+      data: summary,
+    });
+  } catch (error) {
+    console.error("Get overall rating summary error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve rating summary",
+    });
+  }
+};
