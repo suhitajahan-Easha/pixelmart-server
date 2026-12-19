@@ -479,3 +479,15 @@ export const getOverallRatingSummary = async () => {
     ratingDistribution,
   };
 };
+
+// 12. Get visible reviews for one product
+export const getProductReviews = async (productId: string) => {
+  if (!ObjectId.isValid(productId)) {
+    throw new Error("Invalid product ID");
+  }
+
+  return getReviewsWithDetails({
+    productId,
+    status: "visible",
+  });
+};

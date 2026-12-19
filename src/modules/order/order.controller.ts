@@ -191,6 +191,30 @@ const getSellerOverview = async (req: Request, res: Response) => {
 };
 
 
+// Buyer: Get overview
+const getBuyerOverview = async (req: Request, res: Response) => {
+  try {
+    const overview = await orderService.getBuyerOverview(
+      String(req.params.buyerId)
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Buyer overview retrieved successfully",
+      data: overview,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get buyer overview";
+
+    res.status(message === "Invalid buyer ID" ? 400 : 500).json({
+      success: false,
+      message,
+    });
+  }
+};
+
+
 export default {
   createOrder,
   checkProductPurchase,
@@ -199,4 +223,5 @@ export default {
   getSellerSales,
   getSellerEarnings,
   getSellerOverview,
+  getBuyerOverview,
 };

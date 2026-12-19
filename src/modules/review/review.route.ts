@@ -9,6 +9,7 @@ import {
   getAllReviewsController,
   removeReviewController,
   getProductRatingSummaryController,
+  getProductReviewsController,
    getLatestPublicReviewsController,
    getOverallRatingSummaryController,
 } from "./review.controller.ts";
@@ -32,10 +33,11 @@ router.get("/seller/:sellerId", getSellerReviewsController);
 router.get("/admin/all", getAllReviewsController);
 router.patch("/admin/:reviewId/remove", removeReviewController);
 
-// Public rating summary
+// Public rating summary & reviews
 router.get(
   "/product/:productId/summary",
   getProductRatingSummaryController
 );
+router.get("/product/:productId", getProductReviewsController);
 
 export default router;

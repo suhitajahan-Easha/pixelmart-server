@@ -7,6 +7,7 @@ const router = Router();
 router.post("/", orderController.createOrder);
 router.post("/check-purchase/:productId", orderController.checkProductPurchase);
 router.get("/buyer/:buyerId", orderController.getBuyerOrders);
+router.get("/buyer/:buyerId/overview", orderController.getBuyerOverview);
 
 // Admin routes
 router.get("/admin/all", orderController.getAllOrders);

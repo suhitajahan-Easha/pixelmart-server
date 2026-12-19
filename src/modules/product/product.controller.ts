@@ -250,7 +250,7 @@ export const getAllProductsController = async (
   res: Response
 ) => {
   try {
-    const { userId } = req.query;
+    const { userId, search, status, page, limit } = req.query;
 
     if (!userId || typeof userId !== "string") {
       return res.status(400).json({
@@ -279,12 +279,20 @@ export const getAllProductsController = async (
       });
     }
 
-    const products = await getAllProducts();
+    const parsedPage = Math.max(1, Number(page || 1) || 1);
+    const parsedLimit = Math.min(50, Math.max(1, Number(limit || 8) || 8));
+
+    const result = await getAllProducts({
+      search: typeof search === "string" ? search.trim() : undefined,
+      status: typeof status === "string" ? status : undefined,
+      page: parsedPage,
+      limit: parsedLimit,
+    });
 
     return res.status(200).json({
       success: true,
       message: "All products fetched successfully",
-      data: products,
+      data: result,
     });
   } catch (error) {
     console.error("Get all products error:", error);
@@ -601,11 +609,27 @@ export const getPublicProductsController = async (
       category,
       minPrice,
       maxPrice,
+      minRating,
       fileType,
       sort,
       page,
       limit,
     } = req.query;
+
+    const parsedMinRating =
+      minRating !== undefined ? Number(minRating) : undefined;
+
+    if (
+      parsedMinRating !== undefined &&
+      (!Number.isFinite(parsedMinRating) ||
+        parsedMinRating < 0 ||
+        parsedMinRating > 5)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid rating filter",
+      });
+    }
 
     // Validate price values
     const parsedMinPrice =
@@ -676,6 +700,7 @@ export const getPublicProductsController = async (
       category: typeof category === "string" ? category : undefined,
       minPrice: parsedMinPrice,
       maxPrice: parsedMaxPrice,
+      minRating: parsedMinRating,
       fileType: typeof fileType === "string" ? fileType : undefined,
       sort: sortValue as
         | "price_asc"

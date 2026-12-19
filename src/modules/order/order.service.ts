@@ -1,5 +1,6 @@
 
 import { ObjectId } from "mongodb";
+import { getDB } from "../../config/db.ts";
 import orderModel from "./order.model.ts";
 import { getProductCollection } from "../product/product.model.ts";
 import { reviewModel } from "../review/review.model.ts";
@@ -16,6 +17,18 @@ const createOrder = async (
 ) => {
   if (!ObjectId.isValid(buyerId)) {
     throw new Error("Invalid buyer ID");
+  }
+
+  const buyer = await getDB()
+    .collection("user")
+    .findOne({ _id: new ObjectId(buyerId) });
+
+  if (!buyer) {
+    throw new Error("Buyer not found");
+  }
+
+  if (buyer.status === "blocked") {
+    throw new Error("Your account is blocked");
   }
 
   if (!requestedItems.length) {
@@ -474,6 +487,138 @@ const getSellerOverview = async (sellerId: string) => {
 };
 
 
+const getBuyerOverview = async (buyerId: string) => {
+  if (!ObjectId.isValid(buyerId)) {
+    throw new Error("Invalid buyer ID");
+  }
+
+  const [orderAgg, reviewAgg] = await Promise.all([
+    orderModel()
+      .aggregate([
+        { $match: { buyerId, paymentStatus: "paid" } },
+        {
+          $facet: {
+            summary: [
+              {
+                $group: {
+                  _id: null,
+                  totalPurchases: { $sum: 1 },
+                  totalSpent: { $sum: "$totalAmount" },
+                },
+              },
+            ],
+            downloadable: [
+              { $unwind: "$items" },
+              {
+                $group: {
+                  _id: "$items.productId",
+                  productName: { $first: "$items.productName" },
+                  thumbnail: { $first: "$items.thumbnail" },
+                  lastPurchasedAt: { $max: "$createdAt" },
+                },
+              },
+              { $sort: { lastPurchasedAt: -1 } },
+            ],
+            recentPurchases: [
+              { $sort: { createdAt: -1 } },
+              { $limit: 5 },
+              {
+                $project: {
+                  _id: { $toString: "$_id" },
+                  totalAmount: 1,
+                  orderStatus: 1,
+                  createdAt: 1,
+                  items: {
+                    $map: {
+                      input: "$items",
+                      as: "item",
+                      in: {
+                        productId: "$$item.productId",
+                        productName: "$$item.productName",
+                        thumbnail: "$$item.thumbnail",
+                        finalPrice: "$$item.finalPrice",
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ])
+      .toArray(),
+
+    reviewModel()
+      .aggregate([
+        { $match: { buyerId, status: "visible" } },
+        {
+          $facet: {
+            count: [{ $count: "count" }],
+            recentReviews: [
+              { $sort: { createdAt: -1 } },
+              { $limit: 5 },
+              {
+                $project: {
+                  _id: { $toString: "$_id" },
+                  productId: 1,
+                  rating: 1,
+                  comment: 1,
+                  createdAt: 1,
+                },
+              },
+            ],
+          },
+        },
+      ])
+      .toArray(),
+  ]);
+
+  const orderFacet = orderAgg[0] ?? {};
+  const reviewFacet = reviewAgg[0] ?? {};
+
+  const summary = orderFacet.summary?.[0] ?? {};
+  const downloadable = (orderFacet.downloadable ?? []) as {
+    _id: string;
+    productName: string;
+    thumbnail: string;
+    lastPurchasedAt: Date;
+  }[];
+
+  const recentPurchases = (orderFacet.recentPurchases ?? []) as {
+    _id: string;
+    totalAmount: number;
+    orderStatus: string;
+    createdAt: Date;
+    items: {
+      productId: string;
+      productName: string;
+      thumbnail: string;
+      finalPrice: number;
+    }[];
+  }[];
+
+  const recentReviews = (reviewFacet.recentReviews ?? []) as {
+    _id: string;
+    productId: string;
+    rating: number;
+    comment: string;
+    createdAt: Date;
+  }[];
+
+  return {
+    stats: {
+      totalPurchases: summary.totalPurchases ?? 0,
+      totalSpent: Number((summary.totalSpent ?? 0).toFixed(2)),
+      downloadableProducts: downloadable.length,
+      totalReviews: reviewFacet.count?.[0]?.count ?? 0,
+    },
+    recentPurchases,
+    recentDownloads: downloadable.slice(0, 5),
+    recentReviews,
+  };
+};
+
+
 export default {
   createOrder,
    hasPurchasedProduct,
@@ -482,4 +627,5 @@ export default {
   getSellerSales,
   getSellerEarnings,
   getSellerOverview,
+  getBuyerOverview,
 };

@@ -32,6 +32,22 @@ import { getDB } from "../../config/db.ts";
 const bucketName = process.env.SUPABASE_BUCKET_NAME;
 
 export const createProduct = async (product: IProduct) => {
+  if (!ObjectId.isValid(product.sellerId)) {
+    throw new Error("Invalid seller ID");
+  }
+
+  const seller = await getDB()
+    .collection("user")
+    .findOne({ _id: new ObjectId(product.sellerId) });
+
+  if (!seller) {
+    throw new Error("Seller not found");
+  }
+
+  if (seller.status === "blocked") {
+    throw new Error("Your account is blocked");
+  }
+
   const result = await getProductCollection().insertOne({
     ...product,
     status: "pending",
@@ -185,14 +201,54 @@ export const archiveProduct = async (productId: string) => {
   return result;
 };
 
-// Get all products for admin
-export const getAllProducts = async () => {
-  const products = await getProductCollection()
-    .find({})
-    .sort({ createdAt: -1 })
-    .toArray();
+export interface AdminProductFilters {
+  search?: string;
+  status?: string;
+  page?: number;
+  limit?: number;
+}
 
-  return products;
+// Get all products for admin with server-side search, filter, and pagination
+export const getAllProducts = async (filters: AdminProductFilters = {}) => {
+  const { search, status, page = 1, limit = 8 } = filters;
+
+  const query: Record<string, any> = {};
+
+  if (status && status !== "all") {
+    query.status = status;
+  }
+
+  if (search) {
+    query.$or = [
+      { name: { $regex: search, $options: "i" } },
+      { category: { $regex: search, $options: "i" } },
+    ];
+  }
+
+  const currentPage = Math.max(1, page);
+  const perPage = Math.min(50, Math.max(1, limit));
+  const skip = (currentPage - 1) * perPage;
+
+  const collection = getProductCollection();
+  const [totalProducts, products] = await Promise.all([
+    collection.countDocuments(query),
+    collection
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(perPage)
+      .toArray(),
+  ]);
+
+  return {
+    products,
+    pagination: {
+      currentPage,
+      totalPages: Math.ceil(totalProducts / perPage),
+      totalProducts,
+      limit: perPage,
+    },
+  };
 };
 
 // Permanently delete product by admin
@@ -235,6 +291,7 @@ export interface PublicProductFilters {
   category?: string;
   minPrice?: number;
   maxPrice?: number;
+  minRating?: number;
   fileType?: string;
   sort?: "price_asc" | "price_desc" | "newest" | "popular";
   page?: number;
@@ -412,6 +469,7 @@ export const getPublicProducts = async (
     category,
     minPrice,
     maxPrice,
+    minRating,
     fileType,
     sort = "newest",
     page = 1,
@@ -422,11 +480,12 @@ export const getPublicProducts = async (
     status: "approved",
   };
 
-  // Search by product name and description
+  // Search by product name, description, and tags
   if (search) {
     query.$or = [
       { name: { $regex: search, $options: "i" } },
       { description: { $regex: search, $options: "i" } },
+      { tags: { $regex: search, $options: "i" } },
     ];
   }
 
@@ -438,9 +497,12 @@ export const getPublicProducts = async (
     };
   }
 
-  // File type filter
+  // File type filter (case-insensitive)
   if (fileType) {
-    query.fileType = fileType;
+    query.fileType = {
+      $regex: `^${fileType}$`,
+      $options: "i",
+    };
   }
 
   // Effective selling price filter
@@ -490,9 +552,6 @@ export const getPublicProducts = async (
   const perPage = Math.min(50, Math.max(1, limit));
   const skip = (currentPage - 1) * perPage;
 
-  // Get total matching products
-  const totalProducts = await collection.countDocuments(query);
-
   // Build aggregation pipeline
   const pipeline: any[] = [
     { $match: query },
@@ -503,7 +562,62 @@ export const getPublicProducts = async (
         },
       },
     },
+    {
+      $lookup: {
+        from: "reviews",
+        let: { productId: { $toString: "$_id" } },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$productId", "$$productId"] },
+                  { $eq: ["$status", "visible"] },
+                ],
+              },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              averageRating: { $avg: "$rating" },
+              totalReviews: { $sum: 1 },
+            },
+          },
+        ],
+        as: "reviewStats",
+      },
+    },
+    {
+      $addFields: {
+        averageRating: {
+          $round: [
+            {
+              $ifNull: [
+                { $arrayElemAt: ["$reviewStats.averageRating", 0] },
+                0,
+              ],
+            },
+            1,
+          ],
+        },
+        totalReviews: {
+          $ifNull: [
+            { $arrayElemAt: ["$reviewStats.totalReviews", 0] },
+            0,
+          ],
+        },
+      },
+    },
   ];
+
+  if (minRating !== undefined && minRating > 0) {
+    pipeline.push({
+      $match: {
+        averageRating: { $gte: minRating },
+      },
+    });
+  }
 
   // Calculate total sales only for popular sorting
   if (sort === "popular") {
@@ -555,58 +669,61 @@ export const getPublicProducts = async (
     );
   }
 
-  // Sorting, pagination and seller information
-  pipeline.push(
-    {
-      $sort: sortOption,
-    },
-    {
-      $skip: skip,
-    },
-    {
-      $limit: perPage,
-    },
-    {
-      $lookup: {
-        from: "user",
-        let: {
-          sellerId: "$sellerId",
-        },
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $eq: [
-                  "$_id",
-                  { $toObjectId: "$$sellerId" },
+  // Sorting, pagination, total count, and seller information
+  const [aggResult] = await collection
+    .aggregate([
+      ...pipeline,
+      {
+        $facet: {
+          totalCount: [{ $count: "count" }],
+          products: [
+            { $sort: sortOption },
+            { $skip: skip },
+            { $limit: perPage },
+            {
+              $lookup: {
+                from: "user",
+                let: {
+                  sellerId: "$sellerId",
+                },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $eq: ["$_id", { $toObjectId: "$$sellerId" }],
+                      },
+                    },
+                  },
+                  {
+                    $project: {
+                      name: 1,
+                    },
+                  },
                 ],
+                as: "seller",
               },
             },
-          },
-          {
-            $project: {
-              name: 1,
+            {
+              $unwind: {
+                path: "$seller",
+                preserveNullAndEmptyArrays: true,
+              },
             },
-          },
-        ],
-        as: "seller",
+            {
+              $project: {
+                fileKey: 0,
+                salesData: 0,
+                reviewStats: 0,
+              },
+            },
+          ],
+        },
       },
-    },
-    {
-      $unwind: {
-        path: "$seller",
-        preserveNullAndEmptyArrays: true,
-      },
-    },
-    {
-      $project: {
-        fileKey: 0,
-        salesData: 0,
-      },
-    }
-  );
+    ])
+    .toArray();
 
-  const products = await collection.aggregate(pipeline).toArray();
+  const totalProducts = aggResult?.totalCount?.[0]?.count ?? 0;
+  const products = aggResult?.products ?? [];
 
   return {
     products,

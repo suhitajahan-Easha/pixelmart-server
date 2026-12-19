@@ -132,7 +132,7 @@ export const approveSellerApplication = async (
   }
 
   await users.updateOne(
-    { _id: application.userId },
+    { _id: new ObjectId(String(application.userId)) },
     { $set: { role: "seller" } }
   );
 

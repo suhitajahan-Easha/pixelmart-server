@@ -318,3 +318,28 @@ export const getOverallRatingSummaryController = async (
     });
   }
 };
+
+// 12. Get visible reviews for one product
+export const getProductReviewsController = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const productId = String(req.params.productId);
+    const reviews = await reviewService.getProductReviews(productId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Product reviews retrieved successfully",
+      data: reviews,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to get product reviews";
+
+    return res.status(message.includes("Invalid") ? 400 : 500).json({
+      success: false,
+      message,
+    });
+  }
+};
