@@ -3,12 +3,20 @@ import paymentService from "./payment.service.ts";
 
 const createCheckoutSession = async (req: Request, res: Response) => {
   try {
-    const { orderId, buyerId } = req.body;
+    const buyerId = req.user?.id;
+    const { orderId } = req.body;
 
-    if (!orderId || !buyerId) {
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    if (!orderId) {
       return res.status(400).json({
         success: false,
-        message: "Order ID and buyer ID are required",
+        message: "Order ID is required",
       });
     }
 

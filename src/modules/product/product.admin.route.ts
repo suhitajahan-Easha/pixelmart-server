@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { verifyToken } from "../../middlewares/auth.middleware.ts";
+import { verifyRole } from "../../middlewares/role.middleware.ts";
 
 import {
   getAllProductsController,
@@ -8,6 +10,8 @@ import {
 } from "./product.controller.ts";
 
 const router = Router();
+
+router.use(verifyToken, verifyRole("admin"));
 
 // Get all products
 router.get("/", getAllProductsController);

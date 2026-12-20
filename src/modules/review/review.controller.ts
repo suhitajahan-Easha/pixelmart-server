@@ -8,7 +8,15 @@ export const createReviewController = async (
   res: Response
 ) => {
   try {
-    const { buyerId, productId, rating, comment } = req.body;
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const { productId, rating, comment } = req.body;
 
     const review = await reviewService.createReview(
       buyerId,
@@ -51,7 +59,13 @@ export const getBuyerReviewsController = async (
   res: Response
 ) => {
   try {
-    const buyerId = String(req.params.buyerId);
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
     const reviews = await reviewService.getBuyerReviews(buyerId);
 
@@ -77,8 +91,16 @@ export const updateBuyerReviewController = async (
   res: Response
 ) => {
   try {
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
     const reviewId = String(req.params.reviewId);
-    const { buyerId, rating, comment } = req.body;
+    const { rating, comment } = req.body;
 
     const review = await reviewService.updateBuyerReview(
       reviewId,
@@ -117,8 +139,15 @@ export const deleteBuyerReviewController = async (
   res: Response
 ) => {
   try {
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
     const reviewId = String(req.params.reviewId);
-    const { buyerId } = req.body;
 
     const result = await reviewService.deleteBuyerReview(
       reviewId,
@@ -147,7 +176,13 @@ export const getSellerReviewsController = async (
   res: Response
 ) => {
   try {
-    const sellerId = String(req.params.sellerId);
+    const sellerId = req.user?.id;
+    if (!sellerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
     const productId = req.query.productId
       ? String(req.query.productId)
@@ -214,8 +249,16 @@ export const removeReviewController = async (
   res: Response
 ) => {
   try {
+    const adminId = req.user?.id;
+    if (!adminId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
     const reviewId = String(req.params.reviewId);
-    const { adminId, reason } = req.body;
+    const { reason } = req.body;
 
     const review = await reviewService.removeReview(
       reviewId,

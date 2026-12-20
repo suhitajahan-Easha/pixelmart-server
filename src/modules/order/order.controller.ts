@@ -4,12 +4,20 @@ import orderService from "./order.service.ts";
 
 const createOrder = async (req: Request, res: Response) => {
   try {
-    const { buyerId, items } = req.body;
+    const buyerId = req.user?.id;
+    const { items } = req.body;
 
-    if (!buyerId || !Array.isArray(items)) {
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    if (!Array.isArray(items)) {
       return res.status(400).json({
         success: false,
-        message: "Buyer ID and order items are required",
+        message: "Order items are required",
       });
     }
 
@@ -44,12 +52,12 @@ const createOrder = async (req: Request, res: Response) => {
 const checkProductPurchase = async (req: Request, res: Response) => {
   try {
     const productId = String(req.params.productId);
-    const { buyerId } = req.body;
+    const buyerId = req.user?.id;
 
     if (!buyerId) {
-      return res.status(400).json({
+      return res.status(401).json({
         success: false,
-        message: "Buyer ID is required",
+        message: "Unauthorized",
       });
     }
 
@@ -76,7 +84,13 @@ const checkProductPurchase = async (req: Request, res: Response) => {
 
 const getBuyerOrders = async (req: Request, res: Response) => {
   try {
-    const buyerId = String(req.params.buyerId);
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
     const orders = await orderService.getBuyerOrders(buyerId);
 
@@ -123,7 +137,13 @@ const getAllOrders = async (req: Request, res: Response) => {
 // Seller: Get sales
 const getSellerSales = async (req: Request, res: Response) => {
   try {
-    const sellerId = String(req.params.sellerId);
+    const sellerId = req.user?.id;
+    if (!sellerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
     const sales = await orderService.getSellerSales(sellerId);
 
@@ -146,9 +166,15 @@ const getSellerSales = async (req: Request, res: Response) => {
 // Seller: Get earnings
 const getSellerEarnings = async (req: Request, res: Response) => {
   try {
-    const earnings = await orderService.getSellerEarnings(
-      String(req.params.sellerId)
-    );
+    const sellerId = req.user?.id;
+    if (!sellerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const earnings = await orderService.getSellerEarnings(sellerId);
 
     res.status(200).json({
       success: true,
@@ -170,9 +196,15 @@ const getSellerEarnings = async (req: Request, res: Response) => {
 // Seller: Get overview
 const getSellerOverview = async (req: Request, res: Response) => {
   try {
-    const overview = await orderService.getSellerOverview(
-      String(req.params.sellerId)
-    );
+    const sellerId = req.user?.id;
+    if (!sellerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const overview = await orderService.getSellerOverview(sellerId);
 
     res.status(200).json({
       success: true,
@@ -194,9 +226,15 @@ const getSellerOverview = async (req: Request, res: Response) => {
 // Buyer: Get overview
 const getBuyerOverview = async (req: Request, res: Response) => {
   try {
-    const overview = await orderService.getBuyerOverview(
-      String(req.params.buyerId)
-    );
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const overview = await orderService.getBuyerOverview(buyerId);
 
     res.status(200).json({
       success: true,

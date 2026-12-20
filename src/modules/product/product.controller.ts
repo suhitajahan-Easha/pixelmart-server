@@ -26,6 +26,193 @@ const allowedExtensions = [
   ".ts",
 ];
 
+///seller create product before jwt
+// export const createProductController = async (
+//   req: Request,
+//   res: Response
+// ) => {
+//   let uploadedFileKey: string | null = null;
+
+//   try {
+//     const {
+//       name,
+//       category,
+//       shortDescription,
+//       description,
+//       thumbnail,
+//       previewImages,
+//       regularPrice,
+//       discountPrice,
+//       tags,
+//       sellerId,
+//     } = req.body;
+
+//     // 1. Required field validation
+//     if (
+//       !name?.trim() ||
+//       !category?.trim() ||
+//       !shortDescription?.trim() ||
+//       !description?.trim() ||
+//       !thumbnail?.trim() ||
+//       !previewImages ||
+//       !regularPrice ||
+//       !tags ||
+//       !sellerId
+//     ) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Please provide all required product information",
+//       });
+//     }
+
+//     // 2. Validate seller ID
+//     if (!ObjectId.isValid(sellerId)) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Invalid seller ID",
+//       });
+//     }
+
+//     const seller = await getDB().collection("user").findOne({
+//       _id: new ObjectId(sellerId),
+//       role: "seller",
+//       status: { $ne: "blocked" },
+//     });
+
+//     if (!seller) {
+//       return res.status(403).json({
+//         success: false,
+//         message: "Only active sellers can submit products",
+//       });
+//     }
+
+//     // 3. Parse and validate arrays
+//     let parsedPreviewImages: string[];
+//     let parsedTags: string[];
+
+//     try {
+//       parsedPreviewImages = JSON.parse(previewImages);
+//       parsedTags = JSON.parse(tags);
+//     } catch {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Preview images and tags must be valid JSON arrays",
+//       });
+//     }
+
+//     if (
+//       !Array.isArray(parsedPreviewImages) ||
+//       !Array.isArray(parsedTags) ||
+//       !parsedPreviewImages.every((item) => typeof item === "string" && item.trim()) ||
+//       !parsedTags.every((item) => typeof item === "string" && item.trim())
+//     ) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Preview images and tags must contain valid text values",
+//       });
+//     }
+
+//     if (
+//       parsedPreviewImages.length === 0 ||
+//       parsedPreviewImages.length > 5
+//     ) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Please provide between 1 and 5 preview images",
+//       });
+//     }
+
+//     // 4. Validate prices
+//     const price = Number(regularPrice);
+//     const discount = discountPrice ? Number(discountPrice) : undefined;
+
+//     if (!Number.isFinite(price) || price <= 0) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Regular price must be greater than zero",
+//       });
+//     }
+
+//     if (
+//       discount !== undefined &&
+//       (!Number.isFinite(discount) || discount <= 0 || discount >= price)
+//     ) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Discount price must be positive and lower than regular price",
+//       });
+//     }
+
+//     // 5. Validate product file
+//     if (!req.file) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Product file is required",
+//       });
+//     }
+
+//     const extension = path.extname(req.file.originalname).toLowerCase();
+
+//     if (!allowedExtensions.includes(extension)) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Unsupported product file type",
+//       });
+//     }
+
+//     // 6. Upload file to private Supabase Storage
+//     uploadedFileKey = await uploadFile(req.file);
+
+//     // 7. Prepare product data
+//     const product = {
+//       name: name.trim(),
+//       category: category.trim(),
+//       shortDescription: shortDescription.trim(),
+//       description: description.trim(),
+//       thumbnail: thumbnail.trim(),
+//       previewImages: parsedPreviewImages,
+//       fileKey: uploadedFileKey,
+//       fileType: extension.replace(".", ""),
+//       fileSize: req.file.size,
+//       regularPrice: price,
+//       discountPrice: discount,
+//       tags: parsedTags,
+//       sellerId,
+//       status: "pending" as const,
+//     };
+
+//     // 8. Save product in MongoDB
+//     const result = await createProduct(product);
+
+//     return res.status(201).json({
+//       success: true,
+//       message: "Product submitted for admin approval",
+//       data: {
+//         productId: result.insertedId,
+//         ...product,
+//       },
+//     });
+//   } catch (error) {
+//     // 9. Remove uploaded file if MongoDB saving fails
+//     if (uploadedFileKey && bucketName) {
+//       await supabase.storage
+//         .from(bucketName)
+//         .remove([uploadedFileKey]);
+//     }
+
+//     console.error("Product creation error:", error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message:
+//         error instanceof Error
+//           ? error.message
+//           : "Failed to create product",
+//     });
+//   }
+// };
+
+//seller create product after jwt 
 export const createProductController = async (
   req: Request,
   res: Response
@@ -43,10 +230,10 @@ export const createProductController = async (
       regularPrice,
       discountPrice,
       tags,
-      sellerId,
     } = req.body;
 
-    // 1. Required field validation
+    const sellerId = req.user!.id;
+
     if (
       !name?.trim() ||
       !category?.trim() ||
@@ -55,8 +242,7 @@ export const createProductController = async (
       !thumbnail?.trim() ||
       !previewImages ||
       !regularPrice ||
-      !tags ||
-      !sellerId
+      !tags
     ) {
       return res.status(400).json({
         success: false,
@@ -64,18 +250,17 @@ export const createProductController = async (
       });
     }
 
-    // 2. Validate seller ID
-    if (!ObjectId.isValid(sellerId)) {
-      return res.status(400).json({
+    if (!sellerId || !ObjectId.isValid(sellerId)) {
+      return res.status(401).json({
         success: false,
-        message: "Invalid seller ID",
+        message: "Invalid seller authentication.",
       });
     }
 
     const seller = await getDB().collection("user").findOne({
       _id: new ObjectId(sellerId),
       role: "seller",
-      status: { $ne: "blocked" },
+      status: "active",
     });
 
     if (!seller) {
@@ -85,7 +270,6 @@ export const createProductController = async (
       });
     }
 
-    // 3. Parse and validate arrays
     let parsedPreviewImages: string[];
     let parsedTags: string[];
 
@@ -121,7 +305,6 @@ export const createProductController = async (
       });
     }
 
-    // 4. Validate prices
     const price = Number(regularPrice);
     const discount = discountPrice ? Number(discountPrice) : undefined;
 
@@ -142,7 +325,6 @@ export const createProductController = async (
       });
     }
 
-    // 5. Validate product file
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -159,10 +341,8 @@ export const createProductController = async (
       });
     }
 
-    // 6. Upload file to private Supabase Storage
     uploadedFileKey = await uploadFile(req.file);
 
-    // 7. Prepare product data
     const product = {
       name: name.trim(),
       category: category.trim(),
@@ -180,7 +360,6 @@ export const createProductController = async (
       status: "pending" as const,
     };
 
-    // 8. Save product in MongoDB
     const result = await createProduct(product);
 
     return res.status(201).json({
@@ -192,11 +371,8 @@ export const createProductController = async (
       },
     });
   } catch (error) {
-    // 9. Remove uploaded file if MongoDB saving fails
     if (uploadedFileKey && bucketName) {
-      await supabase.storage
-        .from(bucketName)
-        .remove([uploadedFileKey]);
+      await supabase.storage.from(bucketName).remove([uploadedFileKey]);
     }
 
     console.error("Product creation error:", error);
@@ -204,28 +380,65 @@ export const createProductController = async (
     return res.status(500).json({
       success: false,
       message:
-        error instanceof Error
-          ? error.message
-          : "Failed to create product",
+        error instanceof Error ? error.message : "Failed to create product",
     });
   }
 };
 
+//get seller product before jwt
+// export const getSellerProductsController = async (
+//   req: Request,
+//   res: Response
+// ) => {
+//   try {
+//     const sellerId = Array.isArray(req.params.sellerId)
+//   ? req.params.sellerId[0]
+//   : req.params.sellerId;
+
+//     if (!sellerId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Seller ID is required",
+//       });
+//     }
+
+//     const parsedPage = Math.max(1, Number(req.query.page || 1) || 1);
+//     const parsedLimit = Math.min(
+//       50,
+//       Math.max(1, Number(req.query.limit || 8) || 8)
+//     );
+
+//     const result = await getSellerProducts(sellerId, parsedPage, parsedLimit);
+
+//     return res.status(200).json({
+//       success: true,
+//       message: "Seller products fetched successfully",
+//       data: result,
+//     });
+//   } catch (error) {
+//     console.error("Get seller products error:", error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch seller products",
+//     });
+//   }
+// };
+
+//get seller product after jwt
 export const getSellerProductsController = async (
   req: Request,
   res: Response
 ) => {
   try {
-    const sellerId = Array.isArray(req.params.sellerId)
-  ? req.params.sellerId[0]
-  : req.params.sellerId;
+    const sellerId = req.user?.id;
 
-    if (!sellerId) {
-      return res.status(400).json({
-        success: false,
-        message: "Seller ID is required",
-      });
-    }
+if (!sellerId) {
+  return res.status(401).json({
+    success: false,
+    message: "Unauthorized! Please login first.",
+  });
+}
 
     const parsedPage = Math.max(1, Number(req.query.page || 1) || 1);
     const parsedLimit = Math.min(
@@ -233,7 +446,11 @@ export const getSellerProductsController = async (
       Math.max(1, Number(req.query.limit || 8) || 8)
     );
 
-    const result = await getSellerProducts(sellerId, parsedPage, parsedLimit);
+    const result = await getSellerProducts(
+      sellerId,
+      parsedPage,
+      parsedLimit
+    );
 
     return res.status(200).json({
       success: true,
@@ -256,34 +473,7 @@ export const getAllProductsController = async (
   res: Response
 ) => {
   try {
-    const { userId, search, status, page, limit } = req.query;
-
-    if (!userId || typeof userId !== "string") {
-      return res.status(400).json({
-        success: false,
-        message: "Admin user ID is required",
-      });
-    }
-
-    if (!ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID",
-      });
-    }
-
-    const admin = await getDB().collection("user").findOne({
-      _id: new ObjectId(userId),
-      role: "admin",
-      status: "active",
-    });
-
-    if (!admin) {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can view all products",
-      });
-    }
+    const { search, status, page, limit } = req.query;
 
     const parsedPage = Math.max(1, Number(page || 1) || 1);
     const parsedLimit = Math.min(50, Math.max(1, Number(limit || 8) || 8));
@@ -309,7 +499,53 @@ export const getAllProductsController = async (
     });
   }
 };
-// Update seller product
+// Update seller product before jwt
+// export const updateSellerProductController = async (
+//   req: Request,
+//   res: Response
+// ) => {
+//   try {
+//     const productId = Array.isArray(req.params.productId)
+//       ? req.params.productId[0]
+//       : req.params.productId;
+
+//     const { sellerId, ...updateData } = req.body;
+
+//     if (!productId || !sellerId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Product ID and seller ID are required",
+//       });
+//     }
+
+//     const result = await updateSellerProduct(
+//       productId,
+//       sellerId,
+//       updateData
+//     );
+
+//     if (result.matchedCount === 0) {
+//       return res.status(404).json({
+//         success: false,
+//         message: "Product not found or you do not own this product",
+//       });
+//     }
+
+//     return res.status(200).json({
+//       success: true,
+//       message: "Product updated successfully. It is pending admin approval.",
+//       data: result,
+//     });
+//   } catch (error) {
+//     return res.status(500).json({
+//       success: false,
+//       message:
+//         error instanceof Error ? error.message : "Failed to update product",
+//     });
+//   }
+// };
+
+//update seller product after jwt
 export const updateSellerProductController = async (
   req: Request,
   res: Response
@@ -319,12 +555,22 @@ export const updateSellerProductController = async (
       ? req.params.productId[0]
       : req.params.productId;
 
-    const { sellerId, ...updateData } = req.body;
+    const sellerId = req.user?.id;
 
-    if (!productId || !sellerId) {
+if (!sellerId) {
+  return res.status(401).json({
+    success: false,
+    message: "Unauthorized! Please login first.",
+  });
+}
+
+    const updateData = { ...req.body };
+    delete updateData.sellerId;
+
+    if (!productId || !ObjectId.isValid(productId)) {
       return res.status(400).json({
         success: false,
-        message: "Product ID and seller ID are required",
+        message: "Invalid product ID",
       });
     }
 
@@ -347,6 +593,8 @@ export const updateSellerProductController = async (
       data: result,
     });
   } catch (error) {
+    console.error("Update seller product error:", error);
+
     return res.status(500).json({
       success: false,
       message:
@@ -355,7 +603,42 @@ export const updateSellerProductController = async (
   }
 };
 
-// Delete seller product
+// Delete seller product before jwt 
+// export const deleteSellerProductController = async (
+//   req: Request,
+//   res: Response
+// ) => {
+//   try {
+//     const productId = Array.isArray(req.params.productId)
+//       ? req.params.productId[0]
+//       : req.params.productId;
+
+//     const sellerId = req.body.sellerId;
+
+//     if (!productId || !sellerId) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Product ID and seller ID are required",
+//       });
+//     }
+
+//     await deleteSellerProduct(productId, sellerId);
+
+//     return res.status(200).json({
+//       success: true,
+//       message: "Product deleted successfully",
+//       data: null,
+//     });
+//   } catch (error) {
+//     return res.status(500).json({
+//       success: false,
+//       message:
+//         error instanceof Error ? error.message : "Failed to delete product",
+//     });
+//   }
+// };
+
+//delete seller product after jwt
 export const deleteSellerProductController = async (
   req: Request,
   res: Response
@@ -365,16 +648,30 @@ export const deleteSellerProductController = async (
       ? req.params.productId[0]
       : req.params.productId;
 
-    const sellerId = req.body.sellerId;
+    const sellerId = req.user?.id;
 
-    if (!productId || !sellerId) {
-      return res.status(400).json({
+    if (!sellerId) {
+      return res.status(401).json({
         success: false,
-        message: "Product ID and seller ID are required",
+        message: "Unauthorized! Please login first.",
       });
     }
 
-    await deleteSellerProduct(productId, sellerId);
+    if (!productId || !ObjectId.isValid(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const result = await deleteSellerProduct(productId, sellerId);
+
+    if (result.deletedCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found or you do not own this product",
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -382,6 +679,8 @@ export const deleteSellerProductController = async (
       data: null,
     });
   } catch (error) {
+    console.error("Delete seller product error:", error);
+
     return res.status(500).json({
       success: false,
       message:
@@ -390,7 +689,7 @@ export const deleteSellerProductController = async (
   }
 };
 
-
+//admin
 export const updateProductStatusController = async (
   req: Request,
   res: Response
@@ -400,33 +699,12 @@ export const updateProductStatusController = async (
       ? req.params.productId[0]
       : req.params.productId;
 
-    const { userId, status, rejectionReason } = req.body;
+    const { status, rejectionReason } = req.body;
 
-    // Check required fields
-    if (!userId || !status) {
+    if (!status) {
       return res.status(400).json({
         success: false,
-        message: "User ID and status are required",
-      });
-    }
-
-    // Validate user ID
-    if (!ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID",
-      });
-    }
-
-    // Check admin in MongoDB
-    const admin = await getDB().collection("user").findOne({
-      _id: new ObjectId(userId),
-    });
-
-    if (!admin || admin.role !== "admin" || admin.status !== "active") {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can update product status",
+        message: "Status is required",
       });
     }
 
@@ -484,32 +762,10 @@ export const archiveProductController = async (
       ? req.params.productId[0]
       : req.params.productId;
 
-    const { userId } = req.body;
-
-    if (!productId || !userId) {
+    if (!productId) {
       return res.status(400).json({
         success: false,
-        message: "Product ID and admin user ID are required",
-      });
-    }
-
-    if (!ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID",
-      });
-    }
-
-    const admin = await getDB().collection("user").findOne({
-      _id: new ObjectId(userId),
-      role: "admin",
-      status: "active",
-    });
-
-    if (!admin) {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can archive products",
+        message: "Product ID is required",
       });
     }
 
@@ -550,32 +806,10 @@ export const deleteAdminProductController = async (
       ? req.params.productId[0]
       : req.params.productId;
 
-    const { userId } = req.body;
-
-    if (!productId || !userId) {
+    if (!productId) {
       return res.status(400).json({
         success: false,
-        message: "Product ID and admin user ID are required",
-      });
-    }
-
-    if (!ObjectId.isValid(userId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID",
-      });
-    }
-
-    const admin = await getDB().collection("user").findOne({
-      _id: new ObjectId(userId),
-      role: "admin",
-      status: "active",
-    });
-
-    if (!admin) {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can delete products",
+        message: "Product ID is required",
       });
     }
 
@@ -779,12 +1013,18 @@ export const downloadProductController = async (
       ? req.params.productId[0]
       : req.params.productId;
 
-    const { buyerId } = req.body;
+    const buyerId = req.user?.id;
+    if (!buyerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
-    if (!productId || !buyerId) {
+    if (!productId) {
       return res.status(400).json({
         success: false,
-        message: "Product ID and buyer ID are required",
+        message: "Product ID is required",
       });
     }
 

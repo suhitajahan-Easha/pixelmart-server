@@ -1,5 +1,7 @@
 
 import { Router } from "express";
+import { verifyToken } from "../../middlewares/auth.middleware.ts";
+import { verifyRole } from "../../middlewares/role.middleware.ts";
 
 import {
   createSellerApplicationController,
@@ -11,17 +13,31 @@ import {
 
 const router = Router();
 
-router.post("/", createSellerApplicationController);
-router.get("/", getAllSellerApplicationsController);
-router.get("/:userId", getMySellerApplicationController);
+router.post(
+  "/",
+  verifyToken,
+  verifyRole("buyer"),
+  createSellerApplicationController
+);
+router.get(
+  "/",
+  verifyToken,
+  verifyRole("admin"),
+  getAllSellerApplicationsController
+);
+router.get("/:userId", verifyToken, getMySellerApplicationController);
 
 router.patch(
   "/:applicationId/approve",
+  verifyToken,
+  verifyRole("admin"),
   approveSellerApplicationController
 );
 
 router.patch(
   "/:applicationId/reject",
+  verifyToken,
+  verifyRole("admin"),
   rejectSellerApplicationController
 );
 

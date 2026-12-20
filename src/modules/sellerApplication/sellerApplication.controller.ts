@@ -32,10 +32,17 @@ export const createSellerApplicationController = async (
   res: Response
 ) => {
   try {
-    const { userId, storeName, storeDescription } = req.body;
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    const { storeName, storeDescription } = req.body;
 
     if (
-      typeof userId !== "string" ||
       !ObjectId.isValid(userId) ||
       typeof storeName !== "string" ||
       !storeName.trim() ||
@@ -44,7 +51,7 @@ export const createSellerApplicationController = async (
     ) {
       return res.status(400).json({
         success: false,
-        message: "Valid user ID, store name and description are required",
+        message: "Store name and description are required",
       });
     }
 
@@ -72,7 +79,13 @@ export const getMySellerApplicationController = async (
   res: Response
 ) => {
   try {
-    const userId = String(req.params.userId ?? "");
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
 
     if (!ObjectId.isValid(userId)) {
       return res.status(400).json({
@@ -96,21 +109,12 @@ export const getMySellerApplicationController = async (
   }
 };
 
-// GET /seller-applications?adminId=...
+// GET /seller-applications
 export const getAllSellerApplicationsController = async (
   req: Request,
   res: Response
 ) => {
   try {
-    const adminId = String(req.query.adminId ?? "");
-
-    if (!adminId || !(await checkAdmin(adminId))) {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can view applications",
-      });
-    }
-
     const applications = await getAllSellerApplications();
 
     return res.status(200).json({
@@ -132,18 +136,7 @@ export const approveSellerApplicationController = async (
   res: Response
 ) => {
   try {
-    const { adminId } = req.body;
     const applicationId = String(req.params.applicationId ?? "");
-
-    if (
-      typeof adminId !== "string" ||
-      !(await checkAdmin(adminId))
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can approve applications",
-      });
-    }
 
     if (!ObjectId.isValid(applicationId)) {
       return res.status(400).json({
@@ -173,18 +166,8 @@ export const rejectSellerApplicationController = async (
   res: Response
 ) => {
   try {
-    const { adminId, rejectionReason } = req.body;
+    const { rejectionReason } = req.body;
     const applicationId = String(req.params.applicationId ?? "");
-
-    if (
-      typeof adminId !== "string" ||
-      !(await checkAdmin(adminId))
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Only active admins can reject applications",
-      });
-    }
 
     if (!ObjectId.isValid(applicationId)) {
       return res.status(400).json({
