@@ -58,13 +58,125 @@ export const createProduct = async (product: IProduct) => {
   return result;
 };
 
-export const getSellerProducts = async (sellerId: string) => {
-  const products = await getProductCollection()
-    .find({ sellerId })
-    .sort({ createdAt: -1 })
+export const getSellerProducts = async (
+  sellerId: string,
+  page = 1,
+  limit = 8
+) => {
+  const currentPage = Math.max(1, page);
+  const perPage = Math.min(50, Math.max(1, limit));
+  const skip = (currentPage - 1) * perPage;
+
+  const [aggResult] = await getProductCollection()
+    .aggregate([
+      { $match: { sellerId } },
+      {
+        $facet: {
+          totalCount: [{ $count: "count" }],
+          pendingCount: [{ $match: { status: "pending" } }, { $count: "count" }],
+          approvedCount: [{ $match: { status: "approved" } }, { $count: "count" }],
+          rejectedCount: [{ $match: { status: "rejected" } }, { $count: "count" }],
+          products: [
+            { $sort: { createdAt: -1 } },
+            { $skip: skip },
+            { $limit: perPage },
+            {
+              $lookup: {
+                from: "orders",
+                let: { productId: { $toString: "$_id" } },
+                pipeline: [
+                  { $match: { paymentStatus: "paid" } },
+                  { $unwind: "$items" },
+                  {
+                    $match: {
+                      $expr: { $eq: ["$items.productId", "$$productId"] },
+                    },
+                  },
+                  {
+                    $group: {
+                      _id: null,
+                      sales: { $sum: "$items.quantity" },
+                    },
+                  },
+                ],
+                as: "salesData",
+              },
+            },
+            {
+              $lookup: {
+                from: "reviews",
+                let: { productId: { $toString: "$_id" } },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $and: [
+                          { $eq: ["$productId", "$$productId"] },
+                          { $eq: ["$status", "visible"] },
+                        ],
+                      },
+                    },
+                  },
+                  {
+                    $group: {
+                      _id: null,
+                      avgRating: { $avg: "$rating" },
+                    },
+                  },
+                ],
+                as: "reviewData",
+              },
+            },
+            {
+              $addFields: {
+                sales: {
+                  $ifNull: [{ $arrayElemAt: ["$salesData.sales", 0] }, 0],
+                },
+                rating: {
+                  $let: {
+                    vars: {
+                      avg: { $arrayElemAt: ["$reviewData.avgRating", 0] },
+                    },
+                    in: {
+                      $cond: [
+                        { $gt: ["$$avg", 0] },
+                        { $round: ["$$avg", 1] },
+                        null,
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            {
+              $project: {
+                salesData: 0,
+                reviewData: 0,
+              },
+            },
+          ],
+        },
+      },
+    ])
     .toArray();
 
-  return products;
+  const totalProducts = aggResult?.totalCount?.[0]?.count ?? 0;
+
+  return {
+    products: aggResult?.products ?? [],
+    summary: {
+      total: totalProducts,
+      pending: aggResult?.pendingCount?.[0]?.count ?? 0,
+      approved: aggResult?.approvedCount?.[0]?.count ?? 0,
+      rejected: aggResult?.rejectedCount?.[0]?.count ?? 0,
+    },
+    pagination: {
+      currentPage,
+      totalPages: Math.ceil(totalProducts / perPage),
+      totalProducts,
+      limit: perPage,
+    },
+  };
 };
 
 // Update seller's own product

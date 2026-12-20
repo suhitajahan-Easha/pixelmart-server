@@ -227,12 +227,18 @@ export const getSellerProductsController = async (
       });
     }
 
-    const products = await getSellerProducts(sellerId);
+    const parsedPage = Math.max(1, Number(req.query.page || 1) || 1);
+    const parsedLimit = Math.min(
+      50,
+      Math.max(1, Number(req.query.limit || 8) || 8)
+    );
+
+    const result = await getSellerProducts(sellerId, parsedPage, parsedLimit);
 
     return res.status(200).json({
       success: true,
       message: "Seller products fetched successfully",
-      data: products,
+      data: result,
     });
   } catch (error) {
     console.error("Get seller products error:", error);
