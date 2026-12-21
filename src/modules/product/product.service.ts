@@ -592,12 +592,31 @@ export const getPublicProducts = async (
     status: "approved",
   };
 
-  // Search by product name, description, and tags
+  // Search by product name, description, tags, category, file type, and creator name
   if (search) {
+    const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    const matchingSellers = await getDB()
+      .collection("user")
+      .find(
+        {
+          role: "seller",
+          status: { $ne: "blocked" },
+          name: { $regex: escapedSearch, $options: "i" },
+        },
+        { projection: { _id: 1 } }
+      )
+      .toArray();
+
+    const sellerIds = matchingSellers.map((seller) => String(seller._id));
+
     query.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { description: { $regex: search, $options: "i" } },
-      { tags: { $regex: search, $options: "i" } },
+      { name: { $regex: escapedSearch, $options: "i" } },
+      { description: { $regex: escapedSearch, $options: "i" } },
+      { tags: { $regex: escapedSearch, $options: "i" } },
+      { category: { $regex: escapedSearch, $options: "i" } },
+      { fileType: { $regex: escapedSearch, $options: "i" } },
+      ...(sellerIds.length > 0 ? [{ sellerId: { $in: sellerIds } }] : []),
     ];
   }
 
